@@ -177,7 +177,7 @@ class PollServiceTest {
 
         assertThatThrownBy(() -> pollService.createPoll(ROOM_ID, HOST_ID, createRequest("원영", "유진")))
                 .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", PollErrorCode.WATCHING_ROOM_ALREADY_ENDED);
+                .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED);
 
         verify(pollRepository, never()).save(any());
     }
@@ -249,7 +249,7 @@ class PollServiceTest {
         // when
         assertThatThrownBy(() -> pollService.getPolls(ROOM_ID, OTHER_MEMBER_ID))
                 .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", PollErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
+                .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
 
         // then
         verify(pollRepository, never()).findAllWithOptionsByRoomId(any());

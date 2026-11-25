@@ -111,7 +111,7 @@ public class PollService {
 
     private void validateRoomNotEnded(WatchingRoom room) {
         if (room.getStatus() == RoomStatus.ENDED) {
-            throw new BusinessException(PollErrorCode.WATCHING_ROOM_ALREADY_ENDED);
+            throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED);
         }
     }
 
@@ -125,7 +125,7 @@ public class PollService {
         if (roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), memberId)) {
             return;
         }
-        throw new BusinessException(PollErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
+        throw new BusinessException(WatchingRoomErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
     }
 
     private void validatePollNotEnded(Poll poll) {
