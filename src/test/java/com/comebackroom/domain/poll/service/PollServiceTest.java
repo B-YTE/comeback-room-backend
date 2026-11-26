@@ -1,6 +1,7 @@
 package com.comebackroom.domain.poll.service;
 
 import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.poll.dto.request.CreatePollRequest;
 import com.comebackroom.domain.poll.dto.request.CreatePollRequest.PollOptionRequest;
 import com.comebackroom.domain.poll.dto.response.PollListResponse;
@@ -69,13 +70,16 @@ class PollServiceTest {
     @Mock
     private RoomParticipantRepository roomParticipantRepository;
 
+    @Mock
+    private MemberRepository memberRepository;
+
     private PollService pollService;
 
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(NOW, TimeZoneConfig.APPLICATION_ZONE_ID);
         pollService = new PollService(pollRepository, pollVoteRepository, pollOptionRepository, watchingRoomRepository,
-                roomParticipantRepository, fixedClock);
+                roomParticipantRepository, memberRepository, fixedClock);
     }
 
     @Test
