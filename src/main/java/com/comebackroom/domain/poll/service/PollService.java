@@ -1,10 +1,15 @@
 package com.comebackroom.domain.poll.service;
 
+import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.poll.dto.query.PollOptionVoteCount;
 import com.comebackroom.domain.poll.dto.request.CreatePollRequest;
+import com.comebackroom.domain.poll.dto.request.VotePollRequest;
 import com.comebackroom.domain.poll.dto.response.PollListResponse;
 import com.comebackroom.domain.poll.dto.response.PollResponse;
 import com.comebackroom.domain.poll.entity.Poll;
+import com.comebackroom.domain.poll.entity.PollOption;
+import com.comebackroom.domain.poll.entity.PollVote;
 import com.comebackroom.domain.poll.enums.PollStatus;
 import com.comebackroom.domain.poll.exception.PollErrorCode;
 import com.comebackroom.domain.poll.repository.PollOptionRepository;
@@ -16,8 +21,10 @@ import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.global.exception.BusinessException;
+import org.hibernate.exception.ConstraintViolationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,11 +40,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PollService {
 
+    private static final String UK_POLL_VOTE = "uk_poll_votes_poll_id_member_id";
+
     private final PollRepository pollRepository;
     private final PollVoteRepository pollVoteRepository;
     private final PollOptionRepository pollOptionRepository;
     private final WatchingRoomRepository watchingRoomRepository;
     private final RoomParticipantRepository roomParticipantRepository;
+    private final MemberRepository memberRepository;
     private final Clock clock;
 
     @Transactional
@@ -93,6 +103,34 @@ public class PollService {
         log.info("투표 삭제 완료 pollId={}, roomId={}, memberId={}", poll.getId(), poll.getRoom().getId(), memberId);
     }
 
+    @Transactional
+    public PollResponse votePoll(Long pollId, Long memberId, VotePollRequest request) {
+        Poll poll = getPoll(pollId);
+        WatchingRoom room = poll.getRoom();
+        validateVotable(room, memberId);
+        validateRoomNotEnded(room);
+        validatePollNotEnded(poll);
+
+        PollOption pollOption = getPollOption(poll, request.pollOptionId());
+        validateNotVoted(poll.getId(), memberId);
+
+        Member member = memberRepository.getReferenceById(memberId);
+        PollVote vote = PollVote.builder()
+                .poll(poll)
+                .member(member)
+                .pollOption(pollOption)
+                .build();
+        saveVote(vote);
+
+        Map<Long, PollOptionVoteCount> voteCounts = pollVoteRepository
+                .countByPollIds(List.of(poll.getId()), memberId).stream()
+                .collect(Collectors.toMap(PollOptionVoteCount::pollOptionId, Function.identity()));
+
+        log.info("투표 참여 완료 pollId={}, pollOptionId={}, memberId={}",
+                poll.getId(), pollOption.getId(), memberId);
+        return PollResponse.of(poll, voteCounts, LocalDateTime.now(clock));
+    }
+
     private WatchingRoom getWatchingRoom(Long roomId) {
         return watchingRoomRepository.findById(roomId)
                 .orElseThrow(() -> new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_FOUND));
@@ -101,6 +139,13 @@ public class PollService {
     private Poll getPoll(Long pollId) {
         return pollRepository.findWithRoomById(pollId)
                 .orElseThrow(() -> new BusinessException(PollErrorCode.POLL_NOT_FOUND));
+    }
+
+    private PollOption getPollOption(Poll poll, Long pollOptionId) {
+        return poll.getPollOptionList().stream()
+                .filter(option -> option.getId().equals(pollOptionId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(PollErrorCode.INVALID_POLL_OPTION));
     }
 
     private void validateHost(WatchingRoom room, Long memberId, PollErrorCode errorCode) {
@@ -128,9 +173,47 @@ public class PollService {
         throw new BusinessException(WatchingRoomErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
     }
 
+    private void validateVotable(WatchingRoom room, Long memberId) {
+        if (room.getHost().getId().equals(memberId)) {
+            return;
+        }
+        if (roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), memberId)) {
+            return;
+        }
+        throw new BusinessException(PollErrorCode.POLL_VOTE_FORBIDDEN);
+    }
+
     private void validatePollNotEnded(Poll poll) {
         if (poll.currentStatus(LocalDateTime.now(clock)) == PollStatus.ENDED) {
             throw new BusinessException(PollErrorCode.POLL_ALREADY_ENDED);
+        }
+    }
+
+    private void validateNotVoted(Long pollId, Long memberId) {
+        if (pollVoteRepository.existsByPollIdAndMemberId(pollId, memberId)) {
+            throw new BusinessException(PollErrorCode.POLL_ALREADY_VOTED);
+        }
+    }
+
+    private boolean isDuplicateVote(DataIntegrityViolationException e) {
+        Throwable cause = e.getCause();
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation) {
+                return UK_POLL_VOTE.equalsIgnoreCase(violation.getConstraintName());
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    private void saveVote(PollVote vote) {
+        try {
+            pollVoteRepository.saveAndFlush(vote);
+        } catch (DataIntegrityViolationException e) {
+            if (isDuplicateVote(e)) {
+                throw new BusinessException(PollErrorCode.POLL_ALREADY_VOTED);
+            }
+            throw e;
         }
     }
 }
