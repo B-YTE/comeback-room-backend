@@ -42,7 +42,7 @@ import java.util.List;
 @DisplayName("투표 삭제 통합 테스트")
 class PollDeleteIntegrationTest {
 
-    private static final String DELETE_POLLS_URL = "/api/v1/polls/{pollId}";
+    private static final String DELETE_POLL_URL = "/api/v1/polls/{pollId}";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenProvider jwtTokenProvider;
@@ -90,7 +90,7 @@ class PollDeleteIntegrationTest {
         vote(other, voter, 0);
 
         // when & then
-        mockMvc.perform(delete(DELETE_POLLS_URL, target.getId())
+        mockMvc.perform(delete(DELETE_POLL_URL, target.getId())
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("POLL_DELETED"))
@@ -111,7 +111,7 @@ class PollDeleteIntegrationTest {
         vote(target, voter, 0);
 
         // when & then
-        mockMvc.perform(delete(DELETE_POLLS_URL, target.getId())
+        mockMvc.perform(delete(DELETE_POLL_URL, target.getId())
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(voter)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("POLL_DELETE_FORBIDDEN"))
@@ -121,7 +121,7 @@ class PollDeleteIntegrationTest {
     @Test
     @DisplayName("투표가 없다면 404를 반환한다")
     void failWhenPollNotFound() throws Exception {
-        mockMvc.perform(delete(DELETE_POLLS_URL, 999_999L)
+        mockMvc.perform(delete(DELETE_POLL_URL, 999_999L)
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("POLL_NOT_FOUND"))
@@ -139,7 +139,7 @@ class PollDeleteIntegrationTest {
         watchingRoomRepository.save(room);
 
         // when & then
-        mockMvc.perform(delete(DELETE_POLLS_URL, target.getId())
+        mockMvc.perform(delete(DELETE_POLL_URL, target.getId())
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WATCHING_ROOM_ALREADY_ENDED"))
@@ -155,7 +155,7 @@ class PollDeleteIntegrationTest {
         Poll target = pollRepository.save(createPoll("삭제할 투표", now.minusMinutes(30), "A", "B"));
 
         // when & then
-        mockMvc.perform(delete(DELETE_POLLS_URL, target.getId())
+        mockMvc.perform(delete(DELETE_POLL_URL, target.getId())
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("POLL_ALREADY_ENDED"))
@@ -170,7 +170,7 @@ class PollDeleteIntegrationTest {
         // given
         Poll target = pollRepository.save(createPoll("삭제할 투표", now, "A", "B"));
 
-        mockMvc.perform(delete(DELETE_POLLS_URL, target.getId()))
+        mockMvc.perform(delete(DELETE_POLL_URL, target.getId()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
                 .andExpect(jsonPath("$.message").value("인증이 필요합니다."));
