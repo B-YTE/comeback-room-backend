@@ -91,21 +91,8 @@ public class PollService {
     }
 
     @Transactional
-    public void deletePoll(Long pollId, Long memberId) {
-        Poll poll = getPoll(pollId);
-        validateHost(poll.getRoom(), memberId, PollErrorCode.POLL_DELETE_FORBIDDEN);
-        validateRoomNotEnded(poll.getRoom());
-        validatePollNotEnded(poll);
-
-        pollVoteRepository.bulkDeleteByPollId(poll.getId());
-        pollOptionRepository.bulkDeleteByPollId(poll.getId());
-        pollRepository.delete(poll);
-        log.info("투표 삭제 완료 pollId={}, roomId={}, memberId={}", poll.getId(), poll.getRoom().getId(), memberId);
-    }
-
-    @Transactional
     public PollResponse votePoll(Long pollId, Long memberId, VotePollRequest request) {
-        Poll poll = getPoll(pollId);
+        Poll poll = getPollForShare(pollId);
         WatchingRoom room = poll.getRoom();
         validateVotable(room, memberId);
         validateRoomNotEnded(room);
@@ -131,13 +118,33 @@ public class PollService {
         return PollResponse.of(poll, voteCounts, LocalDateTime.now(clock));
     }
 
+    @Transactional
+    public void deletePoll(Long pollId, Long memberId) {
+        Poll poll = getPollForUpdate(pollId);
+        validateHost(poll.getRoom(), memberId, PollErrorCode.POLL_DELETE_FORBIDDEN);
+        validateRoomNotEnded(poll.getRoom());
+        validatePollNotEnded(poll);
+
+        pollVoteRepository.bulkDeleteByPollId(poll.getId());
+        pollOptionRepository.bulkDeleteByPollId(poll.getId());
+        pollRepository.delete(poll);
+        log.info("투표 삭제 완료 pollId={}, roomId={}, memberId={}", poll.getId(), poll.getRoom().getId(), memberId);
+    }
+
     private WatchingRoom getWatchingRoom(Long roomId) {
         return watchingRoomRepository.findById(roomId)
                 .orElseThrow(() -> new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_FOUND));
     }
 
-    private Poll getPoll(Long pollId) {
-        return pollRepository.findWithRoomById(pollId)
+    // 투표 참여끼리는 동시에 진행하고, 진행 중인 삭제가 있으면 끝날 때까지 기다린다
+    private Poll getPollForShare(Long pollId) {
+        return pollRepository.findByIdForShare(pollId)
+                .orElseThrow(() -> new BusinessException(PollErrorCode.POLL_NOT_FOUND));
+    }
+
+    // 진행 중인 투표 참여가 모두 끝난 뒤 삭제를 시작한다
+    private Poll getPollForUpdate(Long pollId) {
+        return pollRepository.findByIdForUpdate(pollId)
                 .orElseThrow(() -> new BusinessException(PollErrorCode.POLL_NOT_FOUND));
     }
 
