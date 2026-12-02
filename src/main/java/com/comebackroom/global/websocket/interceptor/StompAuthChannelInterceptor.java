@@ -34,6 +34,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
     private static final String USER_ERROR_DESTINATION = "/user/sub/errors";
 
     private final WebSocketTicketStore ticketStore;
+    private final ConnectionAdmission connectionAdmission;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -64,6 +65,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
                 Objects.requireNonNull(accessor.getSessionAttributes(), "STOMP 세션 속성이 없습니다.");
         sessionAttributes.put(ROOM_ID_ATTRIBUTE, ticketInfo.roomId()); // 해당 세션(연결)의 방 식별자 기록
         sessionAttributes.put(TAB_ID_ATTRIBUTE, ticketInfo.tabId()); // 해당 세션(연결)의 탭 식별자 기록
+        connectionAdmission.admit(ticketInfo.memberId(), ticketInfo.roomId(), ticketInfo.tabId());
     }
 
     private void authorizeSubscribe(StompHeaderAccessor accessor) {
