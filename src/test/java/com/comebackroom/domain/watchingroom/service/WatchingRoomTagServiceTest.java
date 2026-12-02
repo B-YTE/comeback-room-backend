@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NON_TEST)
 @Import({TestcontainersConfiguration.class,
         JpaConfig.class, TimeZoneConfig.class,
         TagNormalizer.class, TagService.class, WatchingRoomTagService.class})
