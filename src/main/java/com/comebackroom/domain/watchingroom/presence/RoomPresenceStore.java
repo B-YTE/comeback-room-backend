@@ -23,7 +23,9 @@ public class RoomPresenceStore {
     private static final String SESSIONS_KEY_FORMAT = "presence:room:%d:member:%d";
     private static final String RESERVED_KEY_FORMAT = "presence:room:%d:reserved";
 
-    // 탭 연결 스크립트 - 회원이 방에 새로 입장 시 1 반환 (이미 다른 탭으로 입장해 있었을 경우 0)
+    // 탭 연결 스크립트
+    // (이미 방에 접속 중이거나, 유효한 예약이 존재하는 경우에만 연결 승낙)
+    // 반환: 1 = 회원이 방에 새로 입장 / 0 = 이미 다른 탭으로 입장해 있엇음 / -1 = 자리 없음(연결 거절)
     // KEYS[1]: 이 회원의 탭 ZSET / KEYS[2]: 방의 회원 ZSET / KEYS[3]: 방의 예약 ZSET
     // ARGV: [1]=지금(ms) [2]=기준시각 (지금 - LEASE) [3]=tabId [4]=memberId [5]=키 수명(ms)
     private static final RedisScript<Long> CONNECT_SCRIPT = RedisScript.of("""
@@ -31,6 +33,12 @@ public class RoomPresenceStore {
             redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[2])
             -- 방의 회원 중 죽은 회원도 청소
             redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', '(' .. ARGV[2])
+            -- 만료된 예약 청소 (reserve와 같은 기준: 만료 시각 <= 지금이면 만료)
+            redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[1])
+            -- 접속 중도 아니고 유효한 예약도 없으면 이 회원 몫의 자리가 없으므로 거절
+            if not redis.call('ZSCORE', KEYS[2], ARGV[4]) and not redis.call('ZSCORE', KEYS[3], ARGV[4]) then
+                return -1
+            end
             -- 탭을 기록하거나 점수(현재 접속한 순간의 시간)를 갱신
             redis.call('ZADD', KEYS[1], ARGV[1], ARGV[3])
             -- joined = 새로 들어온 회원이면 1, 이미 있으면 0
@@ -106,8 +114,8 @@ public class RoomPresenceStore {
     private final Clock clock;
 
 
-    // 탭 연결 - 회원이 방에 새로 입장했으면 true, 이미 다른 탭으로 입장해 있었으면 false
-    public boolean connect(Long roomId, Long memberId, String tabId) {
+    // 탭 연결 - 자리가 있는(이미 접속해 있는 탭 존재 혹은 유효한 예약 존재) 회원만 승낙. 예약이 있는 경우 접속으로 옮김
+    public ConnectResult connect(Long roomId, Long memberId, String tabId) {
         Objects.requireNonNull(tabId, "tabId는 null일 수 없습니다.");
         long now = clock.millis();
         String sessionsKey = createSessionsKey(roomId, memberId);
@@ -120,11 +128,11 @@ public class RoomPresenceStore {
                 List.of(sessionsKey, membersKey, reservedKey),
                 String.valueOf(now),                    // ARGV[1]: 지금(ms)
                 String.valueOf(now - LEASE.toMillis()), // ARGV[2]: 기준시각 (지금 - LEASE)
-                tabId,                              // ARGV[3]: tabId
+                tabId,                                  // ARGV[3]: tabId
                 String.valueOf(memberId),               // ARGV[4]: memberId
                 String.valueOf(KEY_TTL.toMillis())      // ARGV[5]: 키 수명(ms)
         );
-        return toBoolean(result);
+        return toConnectResult(result);
     }
     
 
@@ -232,6 +240,18 @@ public class RoomPresenceStore {
 
     private boolean toBoolean(Long result) {
         return result != null && result == 1L;
+    }
+
+    private ConnectResult toConnectResult(Long result) {
+        if (result == null) {
+            throw new IllegalStateException("연결 스크립트가 결과를 반환하지 않았습니다.");
+        }
+        return switch (result.intValue()) {
+            case 1 -> ConnectResult.JOINED;
+            case 0 -> ConnectResult.ALREADY_JOINED;
+            case -1 -> ConnectResult.NO_SEAT;
+            default -> throw new IllegalStateException("알 수 없는 연결 스크립트 결과: " + result);
+        };
     }
 
     private double calculateCutoff() {

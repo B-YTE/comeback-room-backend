@@ -5,12 +5,9 @@ import com.comebackroom.global.websocket.interceptor.StompAuthChannelInterceptor
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.event.EventListener;
-import org.springframework.messaging.simp.SimpAttributes;
-import org.springframework.messaging.simp.SimpAttributesContextHolder;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.messaging.SessionConnectedEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.security.Principal;
@@ -36,29 +33,6 @@ public class RoomPresenceEventListener {
         this.presenceTaskScheduler = presenceTaskScheduler;
     }
 
-    // CONNECTED 프레임을 보낼 때 발행
-    @EventListener
-    public void onConnected(SessionConnectedEvent event) {
-        String sessionId = StompHeaderAccessor.wrap(event.getMessage()).getSessionId();
-        Long memberId = toMemberId(event.getUser());
-        SimpAttributes sessionAttributes = SimpAttributesContextHolder.getAttributes();
-        Long roomId = sessionAttributes == null ? null
-                : toRoomId(sessionAttributes.getAttribute(StompAuthChannelInterceptor.ROOM_ID_ATTRIBUTE));
-        String tabId = sessionAttributes == null ? null
-                : toTabId(sessionAttributes.getAttribute(StompAuthChannelInterceptor.TAB_ID_ATTRIBUTE));
-
-        if (memberId == null || roomId == null || tabId == null) {
-            log.error("연결 성공 이벤트에서 접속 정보를 찾지 못했습니다: sessionId={}", sessionId);
-            return;
-        }
-
-        try {
-            presenceStore.connect(roomId, memberId, tabId);
-        } catch (RuntimeException e) {
-            log.error("접속 상태 기록 실패: roomId={}, memberId={}, tabId={}, sessionId={}",
-                    roomId, memberId, tabId, sessionId, e);
-        }
-    }
 
     // 웹소켓이 닫힐 때 발행
     @EventListener
