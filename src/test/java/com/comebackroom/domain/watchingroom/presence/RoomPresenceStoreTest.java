@@ -11,12 +11,10 @@ import org.testcontainers.utility.DockerImageName;
 import java.time.*;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,13 +65,16 @@ public class RoomPresenceStoreTest {
 
 
     @Test
-    @DisplayName("연결하면 방 인원이 1명이 되고, 해제하면 0명이 된다")
+    @DisplayName("예약한 회원이 연결하면 방 인원이 1명이 되고, 해제하면 0명이 된다")
     void connectAndDisconnect_changesCountOneThenZero() {
+        // given
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+
         // when
-        boolean joined = store.connect(roomId, MEMBER_ID, TAB_A);
+        ConnectResult joined = store.connect(roomId, MEMBER_ID, TAB_A);
 
         // then
-        assertThat(joined).isTrue();
+        assertThat(joined).isEqualTo(ConnectResult.JOINED);
         assertThat(store.countMembers(roomId)).isEqualTo(1L);
         assertThat(store.findMemberIds(roomId)).containsExactly(MEMBER_ID);
 
@@ -86,15 +87,18 @@ public class RoomPresenceStoreTest {
     }
 
     @Test
-    @DisplayName("같은 회원이 탭 2개로 접속해도 인원은 1명이다")
+    @DisplayName("같은 회원이 탭 2개로 접속해도 인원은 1명이고, 두 번째 탭은 예약 없이도 받아 준다")
     void connectWithTwoTabs_countsMemberOnce() {
+        // given
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+
         // when
-        boolean firstTabJoined = store.connect(roomId, MEMBER_ID, TAB_A);
-        boolean secondTabJoined = store.connect(roomId, MEMBER_ID, TAB_B);
+        ConnectResult firstTabJoined = store.connect(roomId, MEMBER_ID, TAB_A);
+        ConnectResult secondTabJoined = store.connect(roomId, MEMBER_ID, TAB_B);
 
         // then
-        assertThat(firstTabJoined).isTrue();
-        assertThat(secondTabJoined).isFalse();
+        assertThat(firstTabJoined).isEqualTo(ConnectResult.JOINED);
+        assertThat(secondTabJoined).isEqualTo(ConnectResult.ALREADY_JOINED);
         assertThat(store.countMembers(roomId)).isEqualTo(1L);
     }
 
@@ -102,7 +106,7 @@ public class RoomPresenceStoreTest {
     @DisplayName("탭 하나가 나가도 다른 탭이 남아있으면 접속 중이고, 모든 탭이 나가면 인원에서 빠진다")
     void disconnectOneOfTwoTabs_keepsMemberUntilLastTab() {
         // given
-        store.connect(roomId, MEMBER_ID, TAB_A);
+        givenConnected(roomId, MEMBER_ID, TAB_A);
         store.connect(roomId, MEMBER_ID, TAB_B);
 
         // when
@@ -127,8 +131,8 @@ public class RoomPresenceStoreTest {
         Long otherRoomId = ROOM_ID_SEQUENCE.incrementAndGet();
 
         // when
-        store.connect(roomId, MEMBER_ID, TAB_A);
-        store.connect(otherRoomId, MEMBER_ID, TAB_B);
+        givenConnected(roomId, MEMBER_ID, TAB_A);
+        givenConnected(otherRoomId, MEMBER_ID, TAB_B);
 
         // then
         assertThat(store.countMembers(roomId)).isEqualTo(1L);
@@ -146,13 +150,18 @@ public class RoomPresenceStoreTest {
     @Timeout(10)
     @DisplayName("같은 회원이 탭 2개로 동시에 접속하면 두 탭이 모두 기록되며 인원은 1명으로 카운트된다")
     void connectTwoTabsConcurrently_recordsBothTabs() throws Exception {
+        // given
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+        List<ConnectResult> results = new CopyOnWriteArrayList<>();
+
         // when
         runConcurrently(
-                () -> store.connect(roomId, MEMBER_ID, TAB_A),
-                () -> store.connect(roomId, MEMBER_ID, TAB_B)
+                () -> results.add(store.connect(roomId, MEMBER_ID, TAB_A)),
+                () -> results.add(store.connect(roomId, MEMBER_ID, TAB_B))
         );
 
         // then
+        assertThat(results).containsExactlyInAnyOrder(ConnectResult.JOINED, ConnectResult.ALREADY_JOINED);
         assertThat(store.countMembers(roomId)).isEqualTo(1L);
         assertThat(store.disconnect(roomId, MEMBER_ID, TAB_A)).isFalse();
         assertThat(store.countMembers(roomId)).isEqualTo(1L);
@@ -160,22 +169,24 @@ public class RoomPresenceStoreTest {
 
     @Test
     @Timeout(30)
-    @DisplayName("탭을 나가는 것과 새 탭으로 들어오는 것이 동시에 일어나도 최종 인원은 1명으로 카운트된다")
-    void disconnectAndConnectConcurrently_keepsMember() throws Exception {
+    @DisplayName("탭을 나가는 것과 새 탭으로 들어오는 것이 동시에 일어나도 연결 결과와 최종 인원이 항상 일치한다")
+    void disconnectAndConnectConcurrently_keepsCountConsistentWithResult() throws Exception {
         for (int round = 0; round < REFRESH_ROUNDS; round++) {
             // given
             Long refreshRoomId = ROOM_ID_SEQUENCE.incrementAndGet();
-            store.connect(refreshRoomId, MEMBER_ID, TAB_A);
+            givenConnected(refreshRoomId, MEMBER_ID, TAB_A);
+            AtomicReference<ConnectResult> connectResult = new AtomicReference<>();
 
             // when
             runConcurrently(
                     () -> store.disconnect(refreshRoomId, MEMBER_ID, TAB_A),
-                    () -> store.connect(refreshRoomId, MEMBER_ID, TAB_B)
+                    () -> connectResult.set(store.connect(refreshRoomId, MEMBER_ID, TAB_B))
             );
 
             // then
+            long expectedCount = connectResult.get() == ConnectResult.NO_SEAT ? 0L : 1L;
             assertThat(store.countMembers(refreshRoomId)).as("round %d", round)
-                    .isEqualTo(1L);
+                    .isEqualTo(expectedCount);
         }
     }
 
@@ -183,7 +194,7 @@ public class RoomPresenceStoreTest {
     @DisplayName("연결한 회원은 접속 중이고, 해제하면 접속 중이 아니다")
     void isConnected_trueAfterConnectAndFalseAfterDisconnect() {
         // given
-        store.connect(roomId, MEMBER_ID, TAB_A);
+        givenConnected(roomId, MEMBER_ID, TAB_A);
 
         // when & then
         assertThat(store.isConnected(roomId, MEMBER_ID)).isTrue();
@@ -196,7 +207,7 @@ public class RoomPresenceStoreTest {
     @DisplayName("하트비트 없이 접속 유효 시간(LEASE)이 지나면 접속 중이 아니다")
     void isConnected_falseAfterLeaseWithoutHeartbeat() {
         // given
-        store.connect(roomId, MEMBER_ID, TAB_A);
+        givenConnected(roomId, MEMBER_ID, TAB_A);
 
         // when & then
         clock.advance(RoomPresenceStore.LEASE.minusSeconds(1));
@@ -211,7 +222,7 @@ public class RoomPresenceStoreTest {
     @DisplayName("하트비트 없이 접속 유효 시간(LEASE)이 지나면 인원에서 빠진다")
     void noHeartbeat_removesMemberAfterLease() {
         // given
-        store.connect(roomId, MEMBER_ID, TAB_A);
+        givenConnected(roomId, MEMBER_ID, TAB_A);
 
         // when
         clock.advance(RoomPresenceStore.LEASE.minusSeconds(1));
@@ -231,7 +242,7 @@ public class RoomPresenceStoreTest {
     @DisplayName("하트비트를 보내는 같은 회원의 탭 A와 끊긴 탭 B가 있으면 탭 B는 정리되고 회원은 유지된다")
     void heartbeatOfOneTab_cleansUpDeadTabAndKeepsMember() {
         // given
-        store.connect(roomId, MEMBER_ID, TAB_A);
+        givenConnected(roomId, MEMBER_ID, TAB_A);
         store.connect(roomId, MEMBER_ID, TAB_B);
 
         // when
@@ -254,7 +265,7 @@ public class RoomPresenceStoreTest {
     void reserveConcurrently_grantsOnlyRemainingSeats() throws Exception {
         // given
         for (long memberId = 101; memberId <= 104; memberId++) {
-            store.connect(roomId, memberId, "tab-" + memberId);
+            givenConnected(roomId, memberId, "tab-" + memberId);
         }
         AtomicInteger granted = new AtomicInteger();
         Runnable[] tasks = LongStream.rangeClosed(1, 100)
@@ -278,7 +289,7 @@ public class RoomPresenceStoreTest {
     void reserveByConnectedMember_doesNotTakeExtraSeat() {
         // given
         for (long memberId = 1; memberId <= MAX_PARTICIPANTS; memberId++) {
-            store.connect(roomId, memberId, "tab-" + memberId);
+            givenConnected(roomId, memberId, "tab-" + memberId);
         }
 
         // when & then
@@ -320,6 +331,60 @@ public class RoomPresenceStoreTest {
         assertThat(fourth).isFalse();
     }
 
+    @Test
+    @DisplayName("예약이 없는 회원이 연결하면 연결을 거절하고 아무것도 기록하지 않는다")
+    void connectWithoutReservation_isRejectedWithoutRecording() {
+        // when
+        ConnectResult result = store.connect(roomId, MEMBER_ID, TAB_A);
+
+        // then
+        assertThat(result).isEqualTo(ConnectResult.NO_SEAT);
+        assertThat(store.countMembers(roomId)).isZero();
+        assertThat(store.isConnected(roomId, MEMBER_ID)).isFalse();
+        assertThat(store.heartbeat(roomId, MEMBER_ID, TAB_A)).isFalse();
+    }
+
+    @Test
+    @DisplayName("예약이 만료되기 직전(1ms 전) 연결을 요청하면 승낙한다")
+    void connectJustBeforeHoldExpires_isAdmitted() {
+        // given
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+
+        // when
+        clock.advance(HOLD.minusMillis(1));
+        ConnectResult result = store.connect(roomId, MEMBER_ID, TAB_A);
+
+        // then
+        assertThat(result).isEqualTo(ConnectResult.JOINED);
+        assertThat(store.countMembers(roomId)).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("예약이 만료되어 다른 회원이 자리를 잡았다면 먼저 예약했던 회원의 연결은 거절된다")
+    void connectAfterHoldExpiredAndSeatTaken_isRejectedAndKeepsCapacity() {
+        // given
+        assertThat(store.reserve(roomId, 1L, 1, HOLD)).isTrue();
+        clock.advance(HOLD.plusSeconds(1));
+        assertThat(store.reserve(roomId, 2L, 1, HOLD)).isTrue();
+
+        // when
+        ConnectResult expiredMemberResult = store.connect(roomId, 1L, TAB_A);
+        ConnectResult seatOwnerResult = store.connect(roomId, 2L, TAB_B);
+
+        // then
+        assertThat(expiredMemberResult).isEqualTo(ConnectResult.NO_SEAT);
+        assertThat(seatOwnerResult).isEqualTo(ConnectResult.JOINED);
+        assertThat(store.countMembers(roomId)).isEqualTo(1L);
+        assertThat(store.findMemberIds(roomId)).containsExactly(2L);
+    }
+
+
+    // === given ===
+
+    private void givenConnected(Long roomId, Long memberId, String tabId) {
+        assertThat(store.reserve(roomId, memberId, MAX_PARTICIPANTS, HOLD)).isTrue();
+        assertThat(store.connect(roomId, memberId, tabId)).isNotEqualTo(ConnectResult.NO_SEAT);
+    }
 
     private void runConcurrently(Runnable... tasks) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(tasks.length);

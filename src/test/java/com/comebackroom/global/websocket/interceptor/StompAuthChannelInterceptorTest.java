@@ -29,7 +29,7 @@ import static com.comebackroom.global.websocket.interceptor.StompAuthChannelInte
 import static com.comebackroom.global.websocket.interceptor.StompAuthChannelInterceptor.TAB_ID_ATTRIBUTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.*;
 
 @ExtendWith(MockitoExtension.class)
 public class StompAuthChannelInterceptorTest {
@@ -45,7 +45,10 @@ public class StompAuthChannelInterceptorTest {
     @Mock
     private WebSocketTicketStore ticketStore;
     @Mock
+    private ConnectionAdmission connectionAdmission;
+    @Mock
     private MessageChannel channel;
+
 
     @InjectMocks
     private StompAuthChannelInterceptor interceptor;
@@ -77,6 +80,37 @@ public class StompAuthChannelInterceptorTest {
         }
 
         @Test
+        @DisplayName("유효한 ticket으로 연결하면 입장 확정을 요청한다")
+        void connectWithValidTicket_requestsAdmission() {
+            // given
+            given(ticketStore.consume(TICKET))
+                    .willReturn(Optional.of(new TicketInfo(MEMBER_ID, ROOM_ID, TAB_ID)));
+            StompHeaderAccessor accessor = accessorOf(StompCommand.CONNECT, new HashMap<>());
+            accessor.setNativeHeader("ticket", TICKET);
+
+            // when
+            interceptor.preSend(messageOf(accessor), channel);
+
+            // then
+            then(connectionAdmission).should().admit(MEMBER_ID, ROOM_ID, TAB_ID);
+        }
+
+        @Test
+        @DisplayName("입장 확정이 거절되면 연결도 거절한다")
+        void connectWhenAdmissionRejects_isRejected() {
+            // given
+            given(ticketStore.consume(TICKET))
+                    .willReturn(Optional.of(new TicketInfo(MEMBER_ID, ROOM_ID, TAB_ID)));
+            willThrow(new BusinessException(WebSocketErrorCode.INVALID_TICKET))
+                    .given(connectionAdmission).admit(MEMBER_ID, ROOM_ID, TAB_ID);
+            StompHeaderAccessor accessor = accessorOf(StompCommand.CONNECT, new HashMap<>());
+            accessor.setNativeHeader("ticket", TICKET);
+
+            // when & then
+            assertRejected(messageOf(accessor), WebSocketErrorCode.INVALID_TICKET);
+        }
+
+        @Test
         @DisplayName("저장소에 없는 ticket으로 연결하면 거부한다")
         void connectWithUnknownTicket_isRejected() {
             // given
@@ -86,6 +120,7 @@ public class StompAuthChannelInterceptorTest {
 
             // when & then
             assertRejected(messageOf(accessor), WebSocketErrorCode.INVALID_TICKET);
+            then(connectionAdmission).shouldHaveNoInteractions();
         }
 
         @Test
