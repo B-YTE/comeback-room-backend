@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum AuthSuccessCode implements SuccessCode {
 
+    LOGIN_ID_FOUND(HttpStatus.OK, "아이디 조회에 성공했습니다."),
     MEMBER_CREATED(HttpStatus.CREATED, "회원가입이 완료되었습니다."),
     LOGIN_ID_AVAILABILITY_FOUND(HttpStatus.OK, "아이디 사용 가능 여부를 조회했습니다."),
     NICKNAME_AVAILABILITY_FOUND(HttpStatus.OK, "닉네임 사용 가능 여부를 조회했습니다."),

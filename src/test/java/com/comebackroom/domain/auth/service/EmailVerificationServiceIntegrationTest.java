@@ -1,6 +1,7 @@
 package com.comebackroom.domain.auth.service;
 
 import com.comebackroom.TestcontainersConfiguration;
+import com.comebackroom.domain.auth.dto.request.FindLoginIdRequest;
 import com.comebackroom.domain.auth.dto.request.SendEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.dto.request.SignUpRequest;
 import com.comebackroom.domain.auth.dto.request.VerifyEmailVerificationCodeRequest;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -63,6 +65,9 @@ class EmailVerificationServiceIntegrationTest {
 
     @Autowired
     private EmailVerificationService emailVerificationService;
+
+    @Autowired
+    private FindLoginIdService findLoginIdService;
 
     @Autowired
     private SignUpService signUpService;
@@ -349,10 +354,53 @@ class EmailVerificationServiceIntegrationTest {
         }
     }
 
+    @Test
+    void findsFullLocalLoginIdAndRejectsTokenReuse() {
+        createRegisteredMember(Provider.LOCAL);
+        String token = issueToken(EmailVerificationPurpose.FIND_ID);
+        var request = new FindLoginIdRequest(EMAIL, token);
+
+        assertThat(findLoginIdService.findLoginId(request).loginId()).isEqualTo("registered-member");
+        assertThatThrownBy(() -> findLoginIdService.findLoginId(request))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(GlobalErrorCode.INVALID_INPUT_VALUE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void returnsSameNotFoundForGoogleOnlyAndUnregisteredEmail(boolean googleOnly) {
+        if (googleOnly) {
+            createRegisteredMember(Provider.GOOGLE);
+        }
+        String token = issueToken(EmailVerificationPurpose.FIND_ID);
+
+        assertThatThrownBy(() -> findLoginIdService.findLoginId(new FindLoginIdRequest(EMAIL, token)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"FIND_ID, wrong@example.com, 0", "PASSWORD_RESET, zin@example.com, 0",
+            "FIND_ID, zin@example.com, 60"})
+    void rejectsTokensWithWrongEmailPurposeOrExpiredTime(
+            EmailVerificationPurpose purpose, String email, long minutesElapsed
+    ) {
+        String token = issueToken(purpose);
+        given(clock.instant()).willReturn(NOW.plus(Duration.ofMinutes(minutesElapsed)));
+
+        assertThatThrownBy(() -> findLoginIdService.findLoginId(new FindLoginIdRequest(email, token)))
+                .isInstanceOfSatisfying(BusinessException.class, exception ->
+                        assertThat(exception.getErrorCode()).isEqualTo(GlobalErrorCode.INVALID_INPUT_VALUE));
+    }
+
     private String issueSignUpToken() {
-        emailVerificationService.sendCode(sendRequest());
+        return issueToken(EmailVerificationPurpose.SIGN_UP);
+    }
+
+    private String issueToken(EmailVerificationPurpose purpose) {
+        emailVerificationService.sendCode(new SendEmailVerificationCodeRequest(EMAIL, purpose));
         return emailVerificationService.verifyCode(new VerifyEmailVerificationCodeRequest(
-                EMAIL, VERIFICATION_CODE, EmailVerificationPurpose.SIGN_UP
+                EMAIL, VERIFICATION_CODE, purpose
         )).verificationToken();
     }
 
