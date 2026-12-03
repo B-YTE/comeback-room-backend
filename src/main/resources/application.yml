@@ -52,3 +52,6 @@ app:
     cookie-path: /api/v1/auth
     cookie-secure: ${REFRESH_TOKEN_COOKIE_SECURE:false}
     cookie-same-site: ${REFRESH_TOKEN_COOKIE_SAME_SITE:Lax}
+
+  youtube:
+    api-key: ${YOUTUBE_API_KEY}
