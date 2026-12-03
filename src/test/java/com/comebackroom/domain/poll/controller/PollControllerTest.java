@@ -148,7 +148,7 @@ class PollControllerTest {
     void failWhenEndedRoom() throws Exception {
         // given
         given(pollService.createPoll(eq(ROOM_ID), eq(HOST_ID), any(CreatePollRequest.class)))
-                .willThrow(new BusinessException(PollErrorCode.WATCHING_ROOM_ALREADY_ENDED));
+                .willThrow(new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED));
 
         // when & then
         mockMvc.perform(post(CREATE_POLL_URL, ROOM_ID)
