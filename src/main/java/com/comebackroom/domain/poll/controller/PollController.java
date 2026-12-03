@@ -1,6 +1,7 @@
 package com.comebackroom.domain.poll.controller;
 
 import com.comebackroom.domain.poll.dto.request.CreatePollRequest;
+import com.comebackroom.domain.poll.dto.request.VotePollRequest;
 import com.comebackroom.domain.poll.dto.response.PollListResponse;
 import com.comebackroom.domain.poll.dto.response.PollResponse;
 import com.comebackroom.domain.poll.response.PollSuccessCode;
@@ -37,6 +38,16 @@ public class PollController {
     ) {
         PollListResponse response = pollService.getPolls(roomId, principal.memberId());
         return ApiResponse.success(PollSuccessCode.POLL_LIST_RETRIEVED, response);
+    }
+
+    @PostMapping("/polls/{pollId}/votes")
+    public ResponseEntity<ApiResponse<PollResponse>> votePoll(
+            @PathVariable Long pollId,
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @RequestBody @Valid VotePollRequest request
+    ) {
+        PollResponse response = pollService.votePoll(pollId, principal.memberId(), request);
+        return ApiResponse.success(PollSuccessCode.POLL_VOTE_CREATED, response);
     }
 
     @DeleteMapping("/polls/{pollId}")

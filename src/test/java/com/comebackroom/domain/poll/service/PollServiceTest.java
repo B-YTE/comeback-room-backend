@@ -1,6 +1,7 @@
 package com.comebackroom.domain.poll.service;
 
 import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.poll.dto.request.CreatePollRequest;
 import com.comebackroom.domain.poll.dto.request.CreatePollRequest.PollOptionRequest;
 import com.comebackroom.domain.poll.dto.response.PollListResponse;
@@ -69,13 +70,16 @@ class PollServiceTest {
     @Mock
     private RoomParticipantRepository roomParticipantRepository;
 
+    @Mock
+    private MemberRepository memberRepository;
+
     private PollService pollService;
 
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(NOW, TimeZoneConfig.APPLICATION_ZONE_ID);
         pollService = new PollService(pollRepository, pollVoteRepository, pollOptionRepository, watchingRoomRepository,
-                roomParticipantRepository, fixedClock);
+                roomParticipantRepository, memberRepository, fixedClock);
     }
 
     @Test
@@ -177,7 +181,7 @@ class PollServiceTest {
 
         assertThatThrownBy(() -> pollService.createPoll(ROOM_ID, HOST_ID, createRequest("원영", "유진")))
                 .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", PollErrorCode.WATCHING_ROOM_ALREADY_ENDED);
+                .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED);
 
         verify(pollRepository, never()).save(any());
     }
@@ -249,7 +253,7 @@ class PollServiceTest {
         // when
         assertThatThrownBy(() -> pollService.getPolls(ROOM_ID, OTHER_MEMBER_ID))
                 .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", PollErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
+                .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
 
         // then
         verify(pollRepository, never()).findAllWithOptionsByRoomId(any());
