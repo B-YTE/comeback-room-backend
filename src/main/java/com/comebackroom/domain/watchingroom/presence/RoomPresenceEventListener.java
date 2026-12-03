@@ -5,12 +5,9 @@ import com.comebackroom.global.websocket.interceptor.StompAuthChannelInterceptor
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.event.EventListener;
-import org.springframework.messaging.simp.SimpAttributes;
-import org.springframework.messaging.simp.SimpAttributesContextHolder;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.messaging.SessionConnectedEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.security.Principal;
@@ -36,27 +33,6 @@ public class RoomPresenceEventListener {
         this.presenceTaskScheduler = presenceTaskScheduler;
     }
 
-    // CONNECTED 프레임을 보낼 때 발행
-    @EventListener
-    public void onConnected(SessionConnectedEvent event) {
-        String sessionId = StompHeaderAccessor.wrap(event.getMessage()).getSessionId();
-        Long memberId = toMemberId(event.getUser());
-        SimpAttributes sessionAttributes = SimpAttributesContextHolder.getAttributes();
-        Long roomId = sessionAttributes == null ? null
-                : toRoomId(sessionAttributes.getAttribute(StompAuthChannelInterceptor.ROOM_ID_ATTRIBUTE));
-
-        if (sessionId == null || memberId == null || roomId == null) {
-            log.error("연결 성공 이벤트에서 접속 정보를 찾지 못했습니다: sessionId={}", sessionId);
-            return;
-        }
-
-        try {
-            presenceStore.connect(roomId, memberId, sessionId);
-        } catch (RuntimeException e) {
-            log.error("접속 상태 기록 실패: roomId={}, memberId={}, sessionId={}",
-                    roomId, memberId, sessionId, e);
-        }
-    }
 
     // 웹소켓이 닫힐 때 발행
     @EventListener
@@ -68,24 +44,27 @@ public class RoomPresenceEventListener {
         Long roomId = attributes == null
                 ? null
                 : toRoomId(attributes.get(StompAuthChannelInterceptor.ROOM_ID_ATTRIBUTE));
+        String tabId = attributes == null
+                ? null
+                : toTabId(attributes.get(StompAuthChannelInterceptor.TAB_ID_ATTRIBUTE));
 
-        if (memberId == null || roomId == null) {
+        if (memberId == null || roomId == null || tabId == null) {
             log.debug("인증되지 않은 연결 해제: sessionId={}, status={}",
                     sessionId, event.getCloseStatus());
             return;
         }
 
         Instant runAt = presenceTaskScheduler.getClock().instant().plus(DISCONNECT_GRACE);
-        presenceTaskScheduler.schedule(() -> disconnectAfterGrace(roomId, memberId, sessionId), runAt);
+        presenceTaskScheduler.schedule(() -> disconnectAfterGrace(roomId, memberId, tabId, sessionId), runAt);
 
     }
 
-    private void disconnectAfterGrace(Long roomId, Long memberId, String sessionId) {
+    private void disconnectAfterGrace(Long roomId, Long memberId, String tabId, String sessionId) {
         try {
-            presenceStore.disconnect(roomId, memberId, sessionId);
+            presenceStore.disconnect(roomId, memberId, tabId);
         } catch (RuntimeException e) {
-            log.error("유예 후 접속 해제 실패: roomId={}, memberId={}, sessionId={}",
-                    roomId, memberId, sessionId, e);
+            log.error("유예 후 접속 해제 실패: roomId={}, memberId={}, tabId={}, sessionId={}",
+                    roomId, memberId, tabId, sessionId, e);
         }
     }
 
@@ -95,5 +74,9 @@ public class RoomPresenceEventListener {
 
     private Long toRoomId(Object value) {
         return value instanceof Long roomId ? roomId : null;
+    }
+
+    private String toTabId(Object value) {
+        return value instanceof String tabId ? tabId : null;
     }
 }
