@@ -35,7 +35,7 @@ public class NotificationSubscriptionService {
     @Transactional
     public NotificationSubscriptionResponse subscribe(Long roomId, Long memberId) {
         WatchingRoom room = getWatchingRoom(roomId);
-        // TODO(CBR-96): 비공개 시청방 접근 권한 검사
+        // 비공개방도 코드 없이 알림을 신청할 수 있다. 입장 코드는 시청방 참여 API에서 검사한다.
         validateSubscribable(room);
         validateNotSubscribed(roomId, memberId);
 
