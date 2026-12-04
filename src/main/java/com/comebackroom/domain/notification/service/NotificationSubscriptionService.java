@@ -50,6 +50,14 @@ public class NotificationSubscriptionService {
         return NotificationSubscriptionResponse.of(roomId, true);
     }
 
+    @Transactional(readOnly = true)
+    public NotificationSubscriptionResponse getSubscriptionStatus(Long roomId, Long memberId) {
+        WatchingRoom room = getWatchingRoom(roomId);
+        boolean subscribed = notificationSubscriptionRepository.existsByRoomIdAndMemberId(room.getId(), memberId);
+
+        return NotificationSubscriptionResponse.of(roomId, subscribed);
+    }
+
     private WatchingRoom getWatchingRoom(Long roomId) {
         return watchingRoomRepository.findById(roomId)
                 .orElseThrow(() -> new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_FOUND));
