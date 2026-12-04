@@ -79,6 +79,18 @@ public class NotificationSubscribeIntegrationTest {
     }
 
     @Test
+    @DisplayName("비공개 시청방도 입장 코드 없이 알림을 신청할 수 있다")
+    void subscribePrivateRoomWithoutCode() throws Exception {
+        WatchingRoom room = saveRoomStartingAt(now.plusHours(1), false);
+
+        performSubscribe(room.getId(), subscriber)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_SUBSCRIBED"));
+
+        assertThat(notificationSubscriptionRepository.count()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("대기방이 이미 열린 시청방은 409를 반환하고 신청을 저장하지 않는다")
     void failWhenSubscriptionClosed() throws Exception {
         WatchingRoom room = saveRoomStartingAt(now.plusMinutes(10));
@@ -153,6 +165,21 @@ public class NotificationSubscribeIntegrationTest {
                 .videoDurationSeconds(240)
                 .maxParticipants(100)
                 .isPublic(true)
+                .startAt(startAt)
+                .build());
+    }
+
+    private WatchingRoom saveRoomStartingAt(LocalDateTime startAt, boolean isPublic) {
+        return watchingRoomRepository.save(WatchingRoom.builder()
+                .host(host)
+                .title("컴백 같이 보기")
+                .videoUrl("https://www.youtube.com/watch?v=example")
+                .videoTitle("컴백 뮤직비디오")
+                .videoThumbnailUrl("https://img.youtube.com/vi/example/0.jpg")
+                .videoDurationSeconds(240)
+                .maxParticipants(100)
+                .isPublic(isPublic)
+                .privateCode(isPublic ? null : "102030")
                 .startAt(startAt)
                 .build());
     }
