@@ -2,18 +2,21 @@ package com.comebackroom.domain.auth.controller;
 
 import com.comebackroom.domain.auth.dto.EmailVerificationTokenResult;
 import com.comebackroom.domain.auth.dto.IssuedTokenResult;
+import com.comebackroom.domain.auth.dto.request.FindLoginIdRequest;
 import com.comebackroom.domain.auth.dto.request.LoginRequest;
 import com.comebackroom.domain.auth.dto.request.SendEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.dto.request.SignUpRequest;
 import com.comebackroom.domain.auth.dto.request.VerifyEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.dto.response.AvailabilityResponse;
 import com.comebackroom.domain.auth.dto.response.EmailVerificationResponse;
+import com.comebackroom.domain.auth.dto.response.FindLoginIdResponse;
 import com.comebackroom.domain.auth.dto.response.LoginResponse;
 import com.comebackroom.domain.auth.dto.response.SignUpResponse;
 import com.comebackroom.domain.auth.dto.response.TokenRefreshResponse;
 import com.comebackroom.domain.auth.response.AuthSuccessCode;
 import com.comebackroom.domain.auth.service.AuthService;
 import com.comebackroom.domain.auth.service.EmailVerificationService;
+import com.comebackroom.domain.auth.service.FindLoginIdService;
 import com.comebackroom.domain.auth.service.SignUpService;
 import com.comebackroom.global.response.ApiResponse;
 import com.comebackroom.global.security.refresh.RefreshTokenCookieProvider;
@@ -37,8 +40,16 @@ public class AuthController {
 
     private final AuthService authService;
     private final EmailVerificationService emailVerificationService;
+    private final FindLoginIdService findLoginIdService;
     private final SignUpService signUpService;
     private final RefreshTokenCookieProvider refreshTokenCookieProvider;
+
+    @PostMapping("/find-id")
+    public ResponseEntity<ApiResponse<FindLoginIdResponse>> findLoginId(
+            @Valid @RequestBody FindLoginIdRequest request
+    ) {
+        return ApiResponse.success(AuthSuccessCode.LOGIN_ID_FOUND, findLoginIdService.findLoginId(request));
+    }
 
     @GetMapping("/login-id/availability")
     public ResponseEntity<ApiResponse<AvailabilityResponse>> checkLoginIdAvailability(

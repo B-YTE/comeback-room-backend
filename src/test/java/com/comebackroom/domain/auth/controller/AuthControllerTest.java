@@ -5,11 +5,13 @@ import com.comebackroom.domain.auth.dto.IssuedTokenResult;
 import com.comebackroom.domain.auth.dto.request.LoginRequest;
 import com.comebackroom.domain.auth.dto.request.SendEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.dto.request.VerifyEmailVerificationCodeRequest;
+import com.comebackroom.domain.auth.dto.response.FindLoginIdResponse;
 import com.comebackroom.domain.auth.dto.response.SignUpResponse;
 import com.comebackroom.domain.auth.enums.EmailVerificationPurpose;
 import com.comebackroom.domain.auth.exception.AuthErrorCode;
 import com.comebackroom.domain.auth.service.AuthService;
 import com.comebackroom.domain.auth.service.EmailVerificationService;
+import com.comebackroom.domain.auth.service.FindLoginIdService;
 import com.comebackroom.domain.auth.service.SignUpService;
 import com.comebackroom.global.email.EmailDeliveryException;
 import com.comebackroom.global.exception.BusinessException;
@@ -76,10 +78,27 @@ class AuthControllerTest {
     private EmailVerificationService emailVerificationService;
 
     @MockitoBean
+    private FindLoginIdService findLoginIdService;
+
+    @MockitoBean
     private SignUpService signUpService;
 
     @MockitoBean
     private RefreshTokenCookieProvider refreshTokenCookieProvider;
+
+    @Test
+    void returnsFullLoginId() throws Exception {
+        given(findLoginIdService.findLoginId(any())).willReturn(new FindLoginIdResponse("zin123"));
+
+        mockMvc.perform(post("/api/v1/auth/find-id")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"zin@example.com","verificationToken":"email-verification-token"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("LOGIN_ID_FOUND"))
+                .andExpect(jsonPath("$.data.loginId").value("zin123"));
+    }
 
     @Test
     void returnsAvailabilityForAvailableAndTakenValues() throws Exception {

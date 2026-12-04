@@ -2,10 +2,8 @@ package com.comebackroom.domain.auth.service;
 
 import com.comebackroom.domain.auth.dto.request.SignUpRequest;
 import com.comebackroom.domain.auth.dto.response.SignUpResponse;
-import com.comebackroom.domain.auth.entity.EmailVerification;
 import com.comebackroom.domain.auth.enums.EmailVerificationPurpose;
 import com.comebackroom.domain.auth.exception.AuthErrorCode;
-import com.comebackroom.domain.auth.repository.EmailVerificationRepository;
 import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
@@ -20,8 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
-import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -40,10 +36,8 @@ public class SignUpService {
 
     private final MemberRepository memberRepository;
     private final ProfileRepository profileRepository;
-    private final EmailVerificationRepository emailVerificationRepository;
-    private final EmailVerificationHasher hasher;
+    private final EmailVerificationService emailVerificationService;
     private final PasswordEncoder passwordEncoder;
-    private final Clock clock;
 
     @Transactional(readOnly = true)
     public boolean isLoginIdAvailable(String loginId) {
@@ -65,11 +59,7 @@ public class SignUpService {
     public SignUpResponse signUp(SignUpRequest request) {
         validateSignUp(request);
         String email = EmailNormalizer.normalize(request.email());
-        EmailVerification verification = emailVerificationRepository
-                .findWithLockByEmailAndPurpose(email, EmailVerificationPurpose.SIGN_UP)
-                .orElseThrow(() -> new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE));
-        LocalDateTime consumedAt = LocalDateTime.now(clock);
-        validateVerificationToken(verification, request.emailVerificationToken(), consumedAt);
+        emailVerificationService.consumeToken(email, EmailVerificationPurpose.SIGN_UP, request.emailVerificationToken());
 
         if (memberRepository.existsByLoginId(request.loginId())
                 || memberRepository.existsByEmailIgnoreCase(email)
@@ -95,18 +85,7 @@ public class SignUpService {
             throw exception;
         }
 
-        verification.consumeToken(consumedAt);
         return new SignUpResponse(member.getId(), member.getEmail(), request.nickname());
-    }
-
-    private void validateVerificationToken(
-            EmailVerification verification, String token, LocalDateTime consumedAt
-    ) {
-        String tokenHash = hasher.hashToken(verification.getEmail(), verification.getPurpose(), token);
-        if (!verification.canConsumeToken(consumedAt)
-                || !hasher.matches(verification.getVerificationTokenHash(), tokenHash)) {
-            throw new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE);
-        }
     }
 
     private static void validateSignUp(SignUpRequest request) {
