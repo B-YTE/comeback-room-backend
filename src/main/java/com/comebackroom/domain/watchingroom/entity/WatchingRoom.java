@@ -105,6 +105,10 @@ public class WatchingRoom extends BaseTimeEntity {
         this.status = RoomStatus.ENDED;
     }
 
+    public boolean isNotificationSubscribable(LocalDateTime now) {
+        return now.isBefore(startAt.minusMinutes(30));
+    }
+
     public boolean isDeletable() {
         return status == RoomStatus.SCHEDULED;
     }
