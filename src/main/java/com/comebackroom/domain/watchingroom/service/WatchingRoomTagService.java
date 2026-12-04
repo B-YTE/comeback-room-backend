@@ -1,0 +1,39 @@
+package com.comebackroom.domain.watchingroom.service;
+
+import com.comebackroom.domain.tag.dto.TagWithDisplayName;
+import com.comebackroom.domain.tag.service.TagService;
+import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.entity.WatchingRoomTag;
+import com.comebackroom.domain.watchingroom.repository.WatchingRoomTagRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class WatchingRoomTagService {
+
+    private final TagService tagService;
+    private final WatchingRoomTagRepository watchingRoomTagRepository;
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<String> attach(WatchingRoom room, List<String> rawTags) {
+        List<TagWithDisplayName> tagWithDisplayNames = tagService.getOrCreateAll(rawTags);
+        watchingRoomTagRepository.saveAll(
+                tagWithDisplayNames.stream()
+                .map(tagWithDisplayName ->
+                        WatchingRoomTag.builder()
+                                .room(room)
+                                .tag(tagWithDisplayName.tag())
+                                .displayName(tagWithDisplayName.displayName())
+                                .build()
+                )
+                .toList()
+        );
+        return tagWithDisplayNames.stream().map(TagWithDisplayName::displayName).toList();
+    }
+
+}
