@@ -2,9 +2,14 @@ package com.comebackroom.domain.notification.service;
 
 import com.comebackroom.domain.notification.dto.query.NotificationCount;
 import com.comebackroom.domain.notification.dto.response.NotificationListResponse;
+import com.comebackroom.domain.notification.dto.response.NotificationReadAllResponse;
+import com.comebackroom.domain.notification.dto.response.NotificationReadResponse;
 import com.comebackroom.domain.notification.entity.Notification;
+import com.comebackroom.domain.notification.exception.NotificationErrorCode;
 import com.comebackroom.domain.notification.repository.NotificationRepository;
+import com.comebackroom.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NonNull;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -25,7 +30,7 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public NotificationListResponse getNotifications(Long memberId, int page, int size) {
-        LocalDateTime since = LocalDateTime.now(clock).minusDays(RETENTION_DAYS);
+        LocalDateTime since = retentionStart();
         NotificationCount count = notificationRepository.countByMemberId(memberId, since);
 
         if ((long) page * size >= count.totalCount()) {
@@ -37,5 +42,29 @@ public class NotificationService {
                 notificationRepository.findPageByMemberId(memberId, since, pageable);
 
         return NotificationListResponse.of(notifications, count, page, size);
+    }
+
+    @Transactional
+    public NotificationReadResponse readNotification(Long memberId, Long notificationId) {
+        LocalDateTime since = retentionStart();
+        int updated = notificationRepository.markAsRead(notificationId, memberId, since);
+
+        if (updated == 0) {
+            throw new BusinessException(NotificationErrorCode.NOTIFICATION_NOT_FOUND);
+        }
+
+        return new NotificationReadResponse(notificationId, true);
+    }
+
+    @Transactional
+    public NotificationReadAllResponse readAllNotifications(Long memberId) {
+        LocalDateTime since = retentionStart();
+        int updatedCount = notificationRepository.markAllAsRead(memberId, since);
+
+        return new NotificationReadAllResponse(updatedCount);
+    }
+
+    private LocalDateTime retentionStart() {
+        return LocalDateTime.now(clock).minusDays(RETENTION_DAYS);
     }
 }
