@@ -26,6 +26,7 @@ class YoutubeApiClient {
         try {
             YoutubeVideoListResponse response = youtubeApi.getVideos(PART, videoId, properties.apiKey());
             if (response == null) {
+                log.error("YouTube 응답 본문이 비어 있습니다.");
                 throw new YoutubeApiException("YouTube 응답 본문이 비어 있습니다.");
             }
             log.info("YouTube 영상 조회 성공");
