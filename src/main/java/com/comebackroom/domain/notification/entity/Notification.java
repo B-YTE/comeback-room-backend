@@ -41,14 +41,22 @@ public class Notification extends BaseCreatedEntity {
     @Column(name = "is_read", nullable = false)
     private Boolean isRead;
 
+    @Column(name = "video_title", length = 200)
+    private String videoTitle;
+
+    @Column(name = "video_thumbnail_url", length = 500)
+    private String videoThumbnailUrl;
+
     @Builder
     private Notification(Member member, WatchingRoom room, NotificationType type,
-                         String title, String content) {
+                         String title, String content, String videoTitle, String videoThumbnailUrl) {
         this.member = member;
         this.room = room;
         this.type = type;
         this.title = title;
         this.content = content;
+        this.videoTitle = videoTitle;
+        this.videoThumbnailUrl = videoThumbnailUrl;
 
         this.isRead = false;
     }
