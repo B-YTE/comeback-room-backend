@@ -2,6 +2,7 @@ package com.comebackroom.domain.watchingroom.service;
 
 import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.member.repository.MemberRepository;
+import com.comebackroom.domain.member.repository.ProfileRepository;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
@@ -60,6 +61,8 @@ public class WatchingRoomServiceTest {
     @Mock
     private MemberRepository memberRepository;
     @Mock
+    private ProfileRepository profileRepository;
+    @Mock
     private WatchingRoom room;
     @Mock
     private Member member;
@@ -71,7 +74,8 @@ public class WatchingRoomServiceTest {
         Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
         service = new WatchingRoomService(
                 clock, presenceStore, ticketStore,
-                watchingRoomRepository, roomParticipantRepository, memberRepository
+                watchingRoomRepository, roomParticipantRepository, memberRepository,
+                profileRepository
         );
     }
 
