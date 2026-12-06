@@ -26,8 +26,8 @@ import org.springframework.http.HttpHeaders;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+import static com.comebackroom.domain.notification.enums.NotificationType.WAITING_ROOM_OPENED;
 import static org.assertj.core.api.Assertions.assertThat;
-import static com.comebackroom.domain.notification.enums.NotificationType.WAITING_ROOM_CREATED;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -275,7 +275,7 @@ public class NotificationReadIntegrationTest {
         return notificationRepository.save(Notification.builder()
                 .member(owner)
                 .room(room)
-                .type(WAITING_ROOM_CREATED)
+                .type(WAITING_ROOM_OPENED)
                 .title(title)
                 .content(title + " 내용")
                 .videoTitle(room != null ? room.getVideoTitle() : null)
