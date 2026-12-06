@@ -2,6 +2,7 @@ package com.comebackroom.domain.watchingroom.controller;
 
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
+import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse;
 import com.comebackroom.domain.watchingroom.response.WatchingRoomSuccessCode;
 import com.comebackroom.domain.watchingroom.service.WatchingRoomService;
 import com.comebackroom.global.response.ApiResponse;
@@ -47,6 +48,16 @@ public class WatchingRoomController {
         roomService.leaveRoom(roomId, principal.memberId(), tabId);
 
         return ApiResponse.success(WatchingRoomSuccessCode.WATCHING_ROOM_LEFT);
+    }
+
+    // 인기 시청방 목록 조회
+    @GetMapping("/watching-rooms/popular")
+    public ResponseEntity<ApiResponse<PopularWatchingRoomListResponse>> getPopularRooms() {
+        PopularWatchingRoomListResponse response = roomService.getPopularRooms();
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.POPULAR_WATCHING_ROOM_LIST_RETRIEVED, response
+        );
     }
 
 }
