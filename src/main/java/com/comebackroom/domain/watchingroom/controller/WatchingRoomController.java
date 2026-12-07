@@ -1,6 +1,8 @@
 package com.comebackroom.domain.watchingroom.controller;
 
+import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
+import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.response.WatchingRoomSuccessCode;
 import com.comebackroom.domain.watchingroom.service.WatchingRoomService;
@@ -47,6 +49,19 @@ public class WatchingRoomController {
         roomService.leaveRoom(roomId, principal.memberId(), tabId);
 
         return ApiResponse.success(WatchingRoomSuccessCode.WATCHING_ROOM_LEFT);
+    }
+
+    // 시청방 생성
+    @PostMapping("/watching-rooms")
+    public ResponseEntity<ApiResponse<CreateWatchingRoomResponse>> createRoom(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @RequestBody @Valid CreateWatchingRoomRequest request
+            ) {
+        CreateWatchingRoomResponse response = roomService.createRoom(principal.memberId(), request);
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.WATCHING_ROOM_CREATED, response
+        );
     }
 
 }
