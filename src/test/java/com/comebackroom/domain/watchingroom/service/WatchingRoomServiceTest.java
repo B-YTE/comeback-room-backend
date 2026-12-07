@@ -1,9 +1,12 @@
 package com.comebackroom.domain.watchingroom.service;
 
 import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
+import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
+import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
@@ -12,6 +15,8 @@ import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
+import com.comebackroom.domain.watchingroom.youtube.VideoInfo;
+import com.comebackroom.domain.watchingroom.youtube.YoutubeVideoResolver;
 import com.comebackroom.global.exception.BusinessException;
 import com.comebackroom.global.websocket.ticket.WebSocketTicketStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,13 +24,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,23 +58,23 @@ public class WatchingRoomServiceTest {
     private static final String TAB_ID = "tab-1";
     private static final String TICKET = "ticket-1";
     private static final int MAX_PARTICIPANTS = 5;
+    private static final String NICKNAME = "다이브";
 
-    @Mock
-    private RoomPresenceStore presenceStore;
-    @Mock
-    private WebSocketTicketStore ticketStore;
-    @Mock
-    private WatchingRoomRepository watchingRoomRepository;
-    @Mock
-    private RoomParticipantRepository roomParticipantRepository;
-    @Mock
-    private MemberRepository memberRepository;
-    @Mock
-    private ProfileRepository profileRepository;
-    @Mock
-    private WatchingRoom room;
-    @Mock
-    private Member member;
+    @Mock private RoomPresenceStore presenceStore;
+    @Mock private WebSocketTicketStore ticketStore;
+    @Mock private WatchingRoomCreator roomCreator;
+    @Mock private YoutubeVideoResolver videoResolver;
+
+    @Mock private WatchingRoomRepository watchingRoomRepository;
+    @Mock private RoomParticipantRepository roomParticipantRepository;
+    @Mock private MemberRepository memberRepository;
+    @Mock private ProfileRepository profileRepository;
+
+
+    @Mock private WatchingRoom room;
+    @Mock private Member member;
+    @Mock private Profile profile;
+    @Mock private VideoInfo video;
 
     private WatchingRoomService service;
 
@@ -74,8 +83,9 @@ public class WatchingRoomServiceTest {
         Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
         service = new WatchingRoomService(
                 clock, presenceStore, ticketStore,
-                watchingRoomRepository, roomParticipantRepository, memberRepository,
-                profileRepository
+                roomCreator, videoResolver,
+                watchingRoomRepository, roomParticipantRepository,
+                memberRepository, profileRepository
         );
     }
 
@@ -286,6 +296,72 @@ public class WatchingRoomServiceTest {
             // when & then
             assertThatCode(() -> service.leaveRoom(ROOM_ID, MEMBER_ID, TAB_ID))
                     .doesNotThrowAnyException();
+        }
+    }
+
+    @Nested
+    @DisplayName("시청방 생성")
+    class CreateRoom {
+
+        @ParameterizedTest(name = "{0} → 거부")
+        @CsvSource({
+                "2026-11-01T21:04:59",
+                "2026-12-01T21:00:01"
+        })
+        @DisplayName("시작 시각이 허용 범위(5분 뒤 ~ 30일 뒤) 밖이면 거부하고, 영상은 조회하지 않는다")
+        void createWithStartAtOutOfRange_isRejectedWithoutResolvingVideo(LocalDateTime startAt) {
+            // when & then
+            assertThatThrownBy(() -> service.createRoom(MEMBER_ID, givenRequest(startAt)))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(WatchingRoomErrorCode.INVALID_START_TIME));
+            then(videoResolver).shouldHaveNoInteractions();
+        }
+
+        @ParameterizedTest(name = "{0} → 생성")
+        @CsvSource({
+                "2026-11-01T21:05:00",
+                "2026-12-01T21:00:00"
+        })
+        @DisplayName("시작 시각이 허용 범위의 끝(5분 뒤, 30일 뒤)이면 방을 생성하고 응답한다")
+        void createWithStartAtAtLimit_createsRoom(LocalDateTime startAt) {
+            // given
+            CreateWatchingRoomRequest request = givenRequest(startAt);
+            given(profileRepository.findByMemberId(MEMBER_ID)).willReturn(Optional.of(profile));
+            given(profile.getNickname()).willReturn(NICKNAME);
+            given(videoResolver.resolve(request.videoUrl())).willReturn(video);
+            given(room.getId()).willReturn(ROOM_ID);
+            given(room.getHost()).willReturn(member);
+            given(member.getId()).willReturn(MEMBER_ID);
+            given(roomCreator.createWithTags(MEMBER_ID, request, video, NOW))
+                    .willReturn(new CreatedWatchingRoom(room, List.of()));
+
+            // when
+            CreateWatchingRoomResponse response = service.createRoom(MEMBER_ID, request);
+
+            // then
+            assertThat(response.roomId()).isEqualTo(ROOM_ID);
+            assertThat(response.host()).isEqualTo(new CreateWatchingRoomResponse.Host(MEMBER_ID, NICKNAME));
+        }
+
+        @Test
+        @DisplayName("잠금 획득에 실패하면 409 예외로 응답한다")
+        void createWhenLockFails_throwsConflict() {
+            // given
+            given(profileRepository.findByMemberId(MEMBER_ID)).willReturn(Optional.of(profile));
+            given(roomCreator.createWithTags(any(), any(), any(), any()))
+                    .willThrow(new PessimisticLockingFailureException("lock timeout"));
+
+            // when & then
+            assertThatThrownBy(() -> service.createRoom(MEMBER_ID, givenRequest(NOW.plusDays(1))))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(WatchingRoomErrorCode.WATCHING_ROOM_CREATE_CONFLICT));
+        }
+
+        // === given ===
+
+        private CreateWatchingRoomRequest givenRequest(LocalDateTime startAt) {
+            return new CreateWatchingRoomRequest("IVE 컴백 무대 같이 보기",
+                    "https://youtube.com/watch?v=ive-attitude", true, null, MAX_PARTICIPANTS, startAt, null);
         }
     }
 }

@@ -4,7 +4,9 @@ import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
 import com.comebackroom.domain.watchingroom.dto.query.RoomWithParticipantCount;
+import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
+import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
@@ -14,12 +16,16 @@ import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
+import com.comebackroom.domain.watchingroom.youtube.VideoInfo;
+import com.comebackroom.domain.watchingroom.youtube.YoutubeVideoResolver;
 import com.comebackroom.global.exception.BusinessException;
+import com.comebackroom.global.exception.GlobalErrorCode;
 import com.comebackroom.global.websocket.ticket.WebSocketTicketStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +47,9 @@ public class WatchingRoomService {
 
     private final RoomPresenceStore presenceStore;
     private final WebSocketTicketStore ticketStore;
+
+    private final WatchingRoomCreator roomCreator;
+    private final YoutubeVideoResolver videoResolver;
 
     private final WatchingRoomRepository watchingRoomRepository;
     private final RoomParticipantRepository roomParticipantRepository;
@@ -123,6 +132,27 @@ public class WatchingRoomService {
         );
     }
 
+    // 시청방 생성
+    public CreateWatchingRoomResponse createRoom(
+            Long requesterId, CreateWatchingRoomRequest request
+    ) {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        validateStartAt(request.startAt(), now);
+
+        Profile profile = profileRepository.findByMemberId(requesterId)
+                .orElseThrow(() -> new BusinessException(GlobalErrorCode.UNAUTHORIZED));
+
+        VideoInfo video = videoResolver.resolve(request.videoUrl());
+
+        CreatedWatchingRoom createdRoom = createOrThrowConflict(
+                requesterId, request, video, now
+        );
+
+        log.info("시청방 생성 성공 roomId={} memberId={}", createdRoom.room().getId(), requesterId);
+        return CreateWatchingRoomResponse.of(createdRoom, profile.getNickname());
+    }
+
 
     // === Helper method ===
     private WatchingRoom getRoom(Long roomId) {
@@ -184,6 +214,23 @@ public class WatchingRoomService {
             ));
         }
         return responses;
+    }
+
+    private void validateStartAt(LocalDateTime startAt, LocalDateTime now) {
+        if (startAt.isBefore(now.plusMinutes(5)) || startAt.isAfter(now.plusDays(30))) {
+            throw new BusinessException(WatchingRoomErrorCode.INVALID_START_TIME);
+        }
+    }
+
+    private CreatedWatchingRoom createOrThrowConflict(
+            Long hostId, CreateWatchingRoomRequest request, VideoInfo video, LocalDateTime now
+    ) {
+        try {
+            return roomCreator.createWithTags(hostId, request, video, now);
+        } catch (PessimisticLockingFailureException e) {
+            log.warn("시청방 생성 락 대기 실패 memberId={}", hostId);
+            throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_CREATE_CONFLICT);
+        }
     }
 
 }
