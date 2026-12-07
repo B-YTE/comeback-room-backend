@@ -36,4 +36,9 @@ public class WatchingRoomTagService {
         return tagWithDisplayNames.stream().map(TagWithDisplayName::displayName).toList();
     }
 
+    public List<String> getDisplayNames(Long roomId) {
+        return watchingRoomTagRepository.findAllByRoomIdOrderByIdAsc(roomId)
+                .stream().map(WatchingRoomTag::getDisplayName).toList();
+    }
+
 }
