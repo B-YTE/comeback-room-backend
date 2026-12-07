@@ -9,6 +9,8 @@ import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
@@ -34,6 +36,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse.PopularWatchingRoomResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse.WatchingRoomParticipantResponse;
 
 @Slf4j
 @Service
@@ -47,6 +50,8 @@ public class WatchingRoomService {
 
     private final RoomPresenceStore presenceStore;
     private final WebSocketTicketStore ticketStore;
+
+    private final WatchingRoomTagService watchingRoomTagService;
 
     private final WatchingRoomCreator roomCreator;
     private final YoutubeVideoResolver videoResolver;
@@ -65,7 +70,7 @@ public class WatchingRoomService {
         LocalDateTime now = LocalDateTime.now(clock);
         WatchingRoom room = getRoom(roomId);
 
-        if (!room.isJoinable(now)) {
+        if (!room.isJoinableAt(now)) {
             throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_JOINABLE);
         }
 
@@ -153,6 +158,52 @@ public class WatchingRoomService {
         return CreateWatchingRoomResponse.of(createdRoom, profile.getNickname());
     }
 
+    // 시청방 참여자 목록 조회
+    public WatchingRoomParticipantListResponse getRoomParticipants(Long roomId, Long requesterId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        WatchingRoom room = getRoom(roomId);
+
+        if (room.statusAt(now) == RoomStatus.ENDED) {
+            throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED);
+        }
+
+        if (!presenceStore.isConnected(roomId, requesterId)) {
+            throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_JOINED);
+        }
+
+        List<Long> participantIds = presenceStore.findMemberIds(room.getId());
+        List<Profile> profiles = participantIds.isEmpty()
+                ? List.of()
+                : profileRepository.findByMemberIdIn(participantIds);
+
+        return WatchingRoomParticipantListResponse.of(
+                toParticipantResponses(profiles, room.getHost().getId())
+        );
+    }
+
+    // 시청방 상세 조회
+    public WatchingRoomDetailResponse getRoomDetail(Long roomId, Long requesterId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        WatchingRoom room = getRoom(roomId);
+
+        Profile hostProfile = profileRepository.findByMemberId(room.getHost().getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "방장 프로필이 없습니다. roomId=" + roomId + ", hostId=" + room.getHost().getId()));
+        Integer currentParticipants = room.statusAt(now) != RoomStatus.ENDED
+                ? Math.toIntExact(presenceStore.countMembers(roomId)) : null;
+        Integer totalParticipants = room.statusAt(now) == RoomStatus.ENDED
+                ? Math.toIntExact(roomParticipantRepository.countByRoomId(roomId))
+                : null;
+        List<String> tagNames = watchingRoomTagService.getDisplayNames(roomId);
+
+        return WatchingRoomDetailResponse.of(
+                now, room, hostProfile, requesterId,
+                currentParticipants, totalParticipants, tagNames
+        );
+    }
+
 
     // === Helper method ===
     private WatchingRoom getRoom(Long roomId) {
@@ -231,6 +282,16 @@ public class WatchingRoomService {
             log.warn("시청방 생성 락 대기 실패 memberId={}", hostId);
             throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_CREATE_CONFLICT);
         }
+    }
+
+    private List<WatchingRoomParticipantResponse> toParticipantResponses(List<Profile> profiles, Long hostId) {
+        List<WatchingRoomParticipantResponse> responses = new ArrayList<>();
+        for (Profile profile : profiles) {
+            WatchingRoomParticipantResponse response = WatchingRoomParticipantResponse.of(profile, hostId);
+            if (response.isHost()) { responses.addFirst(response); } // 방장은 맨 앞
+            else { responses.add(response); }
+        }
+        return responses;
     }
 
 }

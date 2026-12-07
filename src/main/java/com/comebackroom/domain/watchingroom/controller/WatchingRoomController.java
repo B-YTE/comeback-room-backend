@@ -5,6 +5,8 @@ import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse;
 import com.comebackroom.domain.watchingroom.response.WatchingRoomSuccessCode;
 import com.comebackroom.domain.watchingroom.service.WatchingRoomService;
 import com.comebackroom.global.response.ApiResponse;
@@ -72,6 +74,36 @@ public class WatchingRoomController {
 
         return ApiResponse.success(
                 WatchingRoomSuccessCode.WATCHING_ROOM_CREATED, response
+        );
+    }
+
+    // 시청방 참여자 목록 조회
+    @GetMapping("/watching-rooms/{roomId}/participants")
+    public ResponseEntity<ApiResponse<WatchingRoomParticipantListResponse>> getRoomParticipants(
+            @PathVariable(name = "roomId") Long roomId,
+            @AuthenticationPrincipal MemberPrincipal principal
+    ) {
+        WatchingRoomParticipantListResponse response = roomService.getRoomParticipants(
+                roomId, principal.memberId()
+        );
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.WATCHING_ROOM_PARTICIPANT_LIST_RETRIEVED, response
+        );
+    }
+
+    // 시청방 상세 조회
+    @GetMapping("/watching-rooms/{roomId}")
+    public ResponseEntity<ApiResponse<WatchingRoomDetailResponse>> getRoomDetail(
+            @PathVariable(name = "roomId") Long roomId,
+            @AuthenticationPrincipal MemberPrincipal principal
+    ) {
+        WatchingRoomDetailResponse response = roomService.getRoomDetail(
+                roomId, principal.memberId()
+        );
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.WATCHING_ROOM_RETRIEVED, response
         );
     }
 

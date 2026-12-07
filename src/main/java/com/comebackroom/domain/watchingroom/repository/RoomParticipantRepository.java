@@ -29,4 +29,6 @@ public interface RoomParticipantRepository extends JpaRepository<RoomParticipant
             @Param("since") LocalDateTime since,
             Pageable pageable
     );
+
+    long countByRoomId(Long roomId);
 }
