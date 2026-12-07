@@ -75,7 +75,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Modifying
     @Query(nativeQuery = true, value = """
         INSERT INTO notifications
-            (member_id, room_id, type, title, content, is_read, video_title, video_thumbnail, created_at)
+            (member_id, room_id, type, title, content, is_read, video_title, video_thumbnail_url, created_at)
         SELECT s.member_id, s.room_id, :type, :title, :content, false, :videoTitle, :videoThumbnailUrl, :createdAt
         FROM notification_subscriptions s
         WHERE s.room_id = :roomId

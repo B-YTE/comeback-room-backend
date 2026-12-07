@@ -37,7 +37,7 @@ public interface WatchingRoomRepository extends JpaRepository<WatchingRoom, Long
         SELECT r.id
         FROM WatchingRoom r
         WHERE r.waitingRoomNotifiedAt IS NULL
-            AND r.startAt <= :openBefore
+            AND r.startAt <= :openedBefore
             AND r.startAt > :now
         """)
     List<Long> findRoomIdsToNotifyWaitingRoomOpened(@Param("openedBefore") LocalDateTime openedBefore,
@@ -46,7 +46,7 @@ public interface WatchingRoomRepository extends JpaRepository<WatchingRoom, Long
     @Modifying
     @Query("""
         UPDATE WatchingRoom r
-        SET r.startAt = :now
+        SET r.waitingRoomNotifiedAt = :now
         WHERE r.id = :roomId
             AND r.waitingRoomNotifiedAt IS NULL
         """)
