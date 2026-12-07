@@ -8,10 +8,7 @@ import com.comebackroom.global.security.principal.MemberPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/watching-rooms/{roomId}/notification-subscription")
@@ -28,5 +25,15 @@ public class NotificationSubscriptionController {
         NotificationSubscriptionResponse response =
                 notificationSubscriptionService.subscribe(roomId, principal.memberId());
         return ApiResponse.success(NotificationSubscriptionSuccessCode.NOTIFICATION_SUBSCRIBED, response);
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<NotificationSubscriptionResponse>> getSubscriptionStatus(
+            @PathVariable Long roomId,
+            @AuthenticationPrincipal MemberPrincipal principal
+    ) {
+        NotificationSubscriptionResponse response =
+                notificationSubscriptionService.getSubscriptionStatus(roomId, principal.memberId());
+        return ApiResponse.success(NotificationSubscriptionSuccessCode.NOTIFICATION_SUBSCRIPTION_STATUS_RETRIEVED, response);
     }
 }
