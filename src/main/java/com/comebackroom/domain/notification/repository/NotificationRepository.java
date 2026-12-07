@@ -2,6 +2,7 @@ package com.comebackroom.domain.notification.repository;
 
 import com.comebackroom.domain.notification.dto.query.NotificationCount;
 import com.comebackroom.domain.notification.entity.Notification;
+import com.comebackroom.domain.notification.enums.NotificationType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -70,4 +71,23 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findAllAfter(@Param("memberId") Long memberId,
                                     @Param("lastEventId") Long lastEventId,
                                     @Param("since") LocalDateTime since);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+        INSERT INTO notifications
+            (member_id, room_id, type, title, content, is_read, video_title, video_thumbnail, created_at)
+        SELECT s.member_id, s.room_id, :type, :title, :content, false, :videoTitle, :videoThumbnailUrl, :createdAt
+        FROM notification_subscriptions s
+        WHERE s.room_id = :roomId
+        """)
+    int insertForSubscribers(@Param("roomId") Long roomId,
+                             @Param("type") String type,
+                             @Param("title") String title,
+                             @Param("content") String content,
+                             @Param("videoTitle") String videoTitle,
+                             @Param("videoThumbnailUrl") String videoThumbnailUrl,
+                             @Param("createdAt") LocalDateTime createdAt);
+
+    // 방금 저장한 알림 조회
+    List<Notification> findAllByRoomIdAndType(Long roomId, NotificationType type);
 }
