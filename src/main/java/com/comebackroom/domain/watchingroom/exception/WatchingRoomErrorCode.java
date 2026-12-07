@@ -15,8 +15,9 @@ public enum WatchingRoomErrorCode implements ErrorCode {
     WATCHING_ROOM_NOT_JOINABLE(HttpStatus.CONFLICT, "지금은 입장할 수 없는 시청방입니다."),
 
     INVALID_PRIVATE_CODE(HttpStatus.FORBIDDEN, "입장 코드가 올바르지 않습니다."),
-    PRIVATE_CODE_REQUIRED(HttpStatus.FORBIDDEN, "입장 코드가 필요한 시청방입니다.")
-    ;
+    PRIVATE_CODE_REQUIRED(HttpStatus.FORBIDDEN, "입장 코드가 필요한 시청방입니다."),
+
+    WATCHING_ROOM_NOT_JOINED(HttpStatus.FORBIDDEN, "시청방에 입장해 있는 참여자만 이용할 수 있습니다.");
 
     private final HttpStatus httpStatus;
     private final String message;
