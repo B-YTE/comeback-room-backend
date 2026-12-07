@@ -1,6 +1,8 @@
 package com.comebackroom.domain.notification.controller;
 
 import com.comebackroom.domain.notification.dto.response.NotificationListResponse;
+import com.comebackroom.domain.notification.dto.response.NotificationReadAllResponse;
+import com.comebackroom.domain.notification.dto.response.NotificationReadResponse;
 import com.comebackroom.domain.notification.response.NotificationSuccessCode;
 import com.comebackroom.domain.notification.service.NotificationService;
 import com.comebackroom.global.response.ApiResponse;
@@ -10,10 +12,7 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -31,5 +30,24 @@ public class NotificationController {
         NotificationListResponse response =
                 notificationService.getNotifications(principal.memberId(), page, size);
         return ApiResponse.success(NotificationSuccessCode.NOTIFICATION_LIST_RETRIEVED, response);
+    }
+
+    @PatchMapping("/{notificationId}/read")
+    public ResponseEntity<ApiResponse<NotificationReadResponse>> readNotification(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable Long notificationId
+    ) {
+        NotificationReadResponse response =
+                notificationService.readNotification(principal.memberId(), notificationId);
+        return ApiResponse.success(NotificationSuccessCode.NOTIFICATION_READ, response);
+    }
+
+    @PatchMapping("/read-all")
+    public ResponseEntity<ApiResponse<NotificationReadAllResponse>> readAllNotifications(
+            @AuthenticationPrincipal MemberPrincipal principal
+    ) {
+        NotificationReadAllResponse response =
+                notificationService.readAllNotifications(principal.memberId());
+        return ApiResponse.success(NotificationSuccessCode.ALL_NOTIFICATIONS_READ, response);
     }
 }

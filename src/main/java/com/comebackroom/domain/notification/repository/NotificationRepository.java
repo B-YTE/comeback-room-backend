@@ -3,6 +3,7 @@ package com.comebackroom.domain.notification.repository;
 import com.comebackroom.domain.notification.dto.query.NotificationCount;
 import com.comebackroom.domain.notification.entity.Notification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.domain.Pageable;
@@ -34,4 +35,27 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findPageByMemberId(@Param("memberId") Long memberId,
                                           @Param("since")LocalDateTime since,
                                           Pageable pageable);
+
+    @Modifying
+    @Query("""
+        UPDATE Notification n
+        SET n.isRead = true
+        WHERE n.member.id = :memberId
+            AND n.isRead = false
+            AND n.createdAt >= :since
+        """)
+    int markAllAsRead(@Param("memberId") Long memberId,
+                      @Param("since") LocalDateTime since);
+
+    @Modifying
+    @Query("""
+        UPDATE Notification n
+        SET n.isRead = true
+        WHERE n.id = :notificationId
+            AND n.member.id = :memberId
+            AND n.createdAt >= :since
+        """)
+    int markAsRead(@Param("notificationId") Long notificationId,
+                   @Param("memberId") Long memberId,
+                   @Param("since") LocalDateTime since);
 }
