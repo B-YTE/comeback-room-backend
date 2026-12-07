@@ -12,5 +12,5 @@ public interface ProfileRepository extends JpaRepository<Profile, Long> {
 
     List<Profile> findByMemberIdIn(List<Long> memberIds);
 
-    Optional<Profile> findByMemberId(Long id);
+    Optional<Profile> findByMemberId(Long memberId);
 }

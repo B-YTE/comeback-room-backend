@@ -49,7 +49,7 @@ public class WatchingRoom extends BaseTimeEntity {
     @Column(name = "is_public", nullable = false)
     private Boolean isPublic;
 
-    @Column(name = "private_code", length = 50, unique = true)
+    @Column(name = "private_code", length = 50)
     private String privateCode;
 
     // 스케줄러가 처리했다는 기록
