@@ -34,7 +34,7 @@ public class WatchingRoomTest {
     })
     @DisplayName("입장은 시작 30분 전부터 종료 예정 시각 전까지 가능하다")
     void isJoinable_boundaries(LocalDateTime now, boolean expected) {
-        assertThat(room.isJoinable(now)).isEqualTo(expected);
+        assertThat(room.isJoinableAt(now)).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} → 방송 중 {1}")

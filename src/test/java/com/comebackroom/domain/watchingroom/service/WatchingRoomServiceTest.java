@@ -237,7 +237,7 @@ public class WatchingRoomServiceTest {
 
         private void givenJoinableRoom(boolean isPublic) {
             given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
-            given(room.isJoinable(NOW)).willReturn(true);
+            given(room.isJoinableAt(NOW)).willReturn(true);
             given(room.getIsPublic()).willReturn(isPublic);
         }
 
