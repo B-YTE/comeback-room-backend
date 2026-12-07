@@ -58,4 +58,16 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     int markAsRead(@Param("notificationId") Long notificationId,
                    @Param("memberId") Long memberId,
                    @Param("since") LocalDateTime since);
+
+    @Query("""
+        SELECT n
+        FROM Notification n
+        WHERE n.member.id = :memberId
+            AND n.id > :lastEventId
+            AND n.createdAt >= :since
+        ORDER BY n.id ASC
+        """)
+    List<Notification> findAllAfter(@Param("memberId") Long memberId,
+                                    @Param("lastEventId") Long lastEventId,
+                                    @Param("since") LocalDateTime since);
 }
