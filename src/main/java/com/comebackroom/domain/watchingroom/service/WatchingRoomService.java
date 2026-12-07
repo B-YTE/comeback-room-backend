@@ -182,16 +182,6 @@ public class WatchingRoomService {
         );
     }
 
-    private List<WatchingRoomParticipantResponse> toParticipantResponses(List<Profile> profiles, Long hostId) {
-        List<WatchingRoomParticipantResponse> responses = new ArrayList<>();
-        for (Profile profile : profiles) {
-            WatchingRoomParticipantResponse response = WatchingRoomParticipantResponse.of(profile, hostId);
-            if (response.isHost()) { responses.addFirst(response); } // 방장은 맨 앞
-            else { responses.add(response); }
-        }
-        return responses;
-    }
-
     // 시청방 상세 조회
     public WatchingRoomDetailResponse getRoomDetail(Long roomId, Long requesterId) {
         LocalDateTime now = LocalDateTime.now(clock);
@@ -292,6 +282,16 @@ public class WatchingRoomService {
             log.warn("시청방 생성 락 대기 실패 memberId={}", hostId);
             throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_CREATE_CONFLICT);
         }
+    }
+
+    private List<WatchingRoomParticipantResponse> toParticipantResponses(List<Profile> profiles, Long hostId) {
+        List<WatchingRoomParticipantResponse> responses = new ArrayList<>();
+        for (Profile profile : profiles) {
+            WatchingRoomParticipantResponse response = WatchingRoomParticipantResponse.of(profile, hostId);
+            if (response.isHost()) { responses.addFirst(response); } // 방장은 맨 앞
+            else { responses.add(response); }
+        }
+        return responses;
     }
 
 }

@@ -8,6 +8,7 @@ import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomReques
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailResponse;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
@@ -59,9 +60,11 @@ public class WatchingRoomServiceTest {
     private static final String TICKET = "ticket-1";
     private static final int MAX_PARTICIPANTS = 5;
     private static final String NICKNAME = "다이브";
+    private static final Long HOST_ID = 20L;
 
     @Mock private RoomPresenceStore presenceStore;
     @Mock private WebSocketTicketStore ticketStore;
+    @Mock private WatchingRoomTagService watchingRoomTagService;
     @Mock private WatchingRoomCreator roomCreator;
     @Mock private YoutubeVideoResolver videoResolver;
 
@@ -82,7 +85,7 @@ public class WatchingRoomServiceTest {
     void setUp() {
         Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
         service = new WatchingRoomService(
-                clock, presenceStore, ticketStore,
+                clock, presenceStore, ticketStore, watchingRoomTagService,
                 roomCreator, videoResolver,
                 watchingRoomRepository, roomParticipantRepository,
                 memberRepository, profileRepository
@@ -363,5 +366,95 @@ public class WatchingRoomServiceTest {
             return new CreateWatchingRoomRequest("IVE 컴백 무대 같이 보기",
                     "https://youtube.com/watch?v=ive-attitude", true, null, MAX_PARTICIPANTS, startAt, null);
         }
+    }
+
+    @Nested
+    @DisplayName("시청방 참여자 목록 조회")
+    class GetRoomParticipants {
+
+        @Test
+        @DisplayName("종료된 시청방의 참여자 목록은 조회할 수 없다")
+        void participantsOfEndedRoom_isRejectedWithoutRedis() {
+            // given
+            givenRoomWithStatus(RoomStatus.ENDED);
+
+            // when & then
+            assertThatThrownBy(() -> service.getRoomParticipants(ROOM_ID, MEMBER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED));
+            then(presenceStore).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("시청방에 접속하지 않은 회원은 참여자 목록을 조회할 수 없다")
+        void participantsByNotConnectedMember_isRejectedWithoutReadingList() {
+            // given
+            givenRoomWithStatus(RoomStatus.LIVE);
+            given(presenceStore.isConnected(ROOM_ID, MEMBER_ID)).willReturn(false);
+
+            // when & then
+            assertThatThrownBy(() -> service.getRoomParticipants(ROOM_ID, MEMBER_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(WatchingRoomErrorCode.WATCHING_ROOM_NOT_JOINED));
+            then(presenceStore).should(never()).findMemberIds(any());
+            then(profileRepository).shouldHaveNoInteractions();
+        }
+    }
+
+    @Nested
+    @DisplayName("시청방 상세 조회")
+    class GetRoomDetail {
+
+        @Test
+        @DisplayName("종료된 시청방은 누적 시청 기록 수를 전체 참여자 수로 반환한다")
+        void detailOfEndedRoom_countsRecordsWithoutRedis() {
+            // given
+            givenRoomWithStatus(RoomStatus.ENDED);
+            givenHostProfile();
+            given(roomParticipantRepository.countByRoomId(ROOM_ID)).willReturn(9810L);
+
+            // when
+            WatchingRoomDetailResponse response = service.getRoomDetail(ROOM_ID, MEMBER_ID);
+
+            // then
+            assertThat(response.totalParticipants()).isEqualTo(9810);
+            assertThat(response.currentParticipants()).isNull();
+            then(presenceStore).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("방송 시작 전에는 대기 중인 참여자 수를 반환하고, 전체 참여자 수는 반환하지 않는다")
+        void detailOfScheduledRoom_countsWaitingMembersFromRedis() {
+            // given
+            givenRoomWithStatus(RoomStatus.SCHEDULED);
+            givenHostProfile();
+            given(presenceStore.countMembers(ROOM_ID)).willReturn(3L);
+            given(watchingRoomTagService.getDisplayNames(ROOM_ID)).willReturn(List.of("IVE", "컴백"));
+
+            // when
+            WatchingRoomDetailResponse response = service.getRoomDetail(ROOM_ID, MEMBER_ID);
+
+            // then
+            assertThat(response.currentParticipants()).isEqualTo(3);
+            assertThat(response.totalParticipants()).isNull();
+            assertThat(response.tags()).containsExactly("IVE", "컴백");
+            then(roomParticipantRepository).shouldHaveNoInteractions();
+        }
+
+        // === given ===
+
+        private void givenHostProfile() {
+            Profile hostProfile = Profile.builder().member(member).nickname("nickname").build();
+            given(room.getHost()).willReturn(member);
+            given(member.getId()).willReturn(HOST_ID);
+            given(profileRepository.findByMemberId(HOST_ID)).willReturn(Optional.of(hostProfile));
+        }
+    }
+
+    // === given ===
+
+    private void givenRoomWithStatus(RoomStatus status) {
+        given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+        given(room.statusAt(NOW)).willReturn(status);
     }
 }
