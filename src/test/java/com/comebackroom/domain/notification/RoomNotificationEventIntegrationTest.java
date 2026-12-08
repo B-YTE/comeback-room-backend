@@ -149,7 +149,7 @@ public class RoomNotificationEventIntegrationTest {
     @DisplayName("시청방 삭제 이벤트가 커밋되면 신청자에게 ROOM_DELETED 알림을 저장하고 roomId를 유지한다")
     void notifySubscribersWhenRoomDeleted() {
         // when
-        publishInTransaction(new RoomDeletedEvent(room.getId()));
+        publishInTransaction(RoomDeletedEvent.from(room));
 
         // then
         assertThat(notifiedMemberIds(ROOM_DELETED))
