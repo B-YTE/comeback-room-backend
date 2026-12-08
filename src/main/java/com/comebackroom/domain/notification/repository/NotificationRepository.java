@@ -90,4 +90,11 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     // 방금 저장한 알림 조회
     List<Notification> findAllByRoomIdAndType(Long roomId, NotificationType type);
+
+    @Modifying
+    @Query("""
+        DELETE FROM Notification n
+        WHERE n.createdAt < :threshold
+        """)
+    int deleteAllCreatedBefore(@Param("threshold") LocalDateTime threshold);
 }

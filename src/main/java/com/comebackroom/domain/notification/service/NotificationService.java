@@ -73,6 +73,12 @@ public class NotificationService {
         return new NotificationReadAllResponse(updatedCount);
     }
 
+    @Transactional
+    public int deleteExpiredNotifications() {
+        LocalDateTime since = retentionStart();
+        return notificationRepository.deleteAllCreatedBefore(since);
+    }
+
     private LocalDateTime retentionStart() {
         return LocalDateTime.now(clock).minusDays(RETENTION_DAYS);
     }
