@@ -61,7 +61,7 @@ public class WatchingRoom extends BaseTimeEntity {
     @Column(name = "start_at", nullable = false)
     private LocalDateTime startAt;
 
-    @Column(name = "ended_at")
+    @Column(name = "ended_at", nullable = false)
     private LocalDateTime endedAt;
 
     @Builder
