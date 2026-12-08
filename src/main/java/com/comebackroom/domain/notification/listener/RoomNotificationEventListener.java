@@ -24,7 +24,7 @@ public class RoomNotificationEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void handleRoomStarted(RoomStartedEvent event) {
         try {
-            send(roomNotificationService.createRoomDeletedNotifications(event.roomId()));
+            send(roomNotificationService.createRoomStartedNotifications(event.roomId()));
         } catch (RuntimeException e) {
             log.error("라이브 시작 알림 처리 실패 roomId={}", event.roomId(), e);
         }
