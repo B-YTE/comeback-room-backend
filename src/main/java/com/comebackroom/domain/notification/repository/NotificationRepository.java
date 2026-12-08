@@ -99,4 +99,13 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     int deleteAllCreatedBefore(@Param("threshold") LocalDateTime threshold);
 
     boolean existsByRoomIdAndType(Long roomId, NotificationType type);
+
+    // 삭제될 방을 가리키는 알림의 room_id를 NULL로 변경
+    @Modifying
+    @Query("""
+        UPDATE Notification n
+        SET n.room = null
+        WHERE n.room.id = :roomId
+        """)
+    int clearRoomReference(@Param("roomId") Long roomId);
 }
