@@ -97,4 +97,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         WHERE n.createdAt < :threshold
         """)
     int deleteAllCreatedBefore(@Param("threshold") LocalDateTime threshold);
+
+    boolean existsByRoomIdAndType(Long roomId, NotificationType type);
 }
