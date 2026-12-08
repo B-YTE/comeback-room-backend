@@ -64,6 +64,9 @@ public class WatchingRoom extends BaseTimeEntity {
     @Column(name = "ended_at")
     private LocalDateTime endedAt;
 
+    @Column(name = "waiting_room_notified_at")
+    private LocalDateTime waitingRoomNotifiedAt;
+
     @Builder
     private WatchingRoom(Member host, String title, String videoUrl,
                          String videoTitle, String videoThumbnailUrl, Integer videoDurationSeconds,
