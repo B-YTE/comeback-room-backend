@@ -6,7 +6,8 @@ import lombok.RequiredArgsConstructor;
 public enum RoomMessageType {
 
     CHAT_MESSAGE("chats"),
-    REACTION_BURST("reactions");
+    REACTION_BURST("reactions"),
+    ROOM_DELETED("events");
 
     private static final String ROOM_DESTINATION_FORMAT = "/sub/watching-rooms/%d/%s";
 
