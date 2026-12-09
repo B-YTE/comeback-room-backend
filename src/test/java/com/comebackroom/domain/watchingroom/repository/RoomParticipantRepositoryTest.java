@@ -3,9 +3,12 @@ package com.comebackroom.domain.watchingroom.repository;
 import com.comebackroom.TestcontainersConfiguration;
 import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.member.repository.MemberRepository;
+import com.comebackroom.domain.tag.entity.Tag;
+import com.comebackroom.domain.tag.repository.TagRepository;
 import com.comebackroom.domain.watchingroom.dto.query.RoomWithParticipantCount;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.entity.WatchingRoomTag;
 import com.comebackroom.global.config.JpaConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
@@ -38,14 +42,22 @@ public class RoomParticipantRepositoryTest {
     private RoomParticipantRepository roomParticipantRepository;
     @Autowired
     private MemberRepository memberRepository;
+    @Autowired
+    private TagRepository tagRepository;
+    @Autowired
+    private WatchingRoomTagRepository watchingRoomTagRepository;
 
     private Member host;
     private List<Member> fans;
+    private Tag ive;
+    private Tag comeback;
 
     @BeforeEach
     void setUp() {
         host = givenMember("userA");
         fans = List.of(givenMember("userB"), givenMember("userC"), givenMember("userD"));
+        ive = tagRepository.save(Tag.builder().name("IVE").build());
+        comeback = tagRepository.save(Tag.builder().name("컴백").build());
     }
 
     @Test
@@ -106,6 +118,72 @@ public class RoomParticipantRepositoryTest {
                         tuple(twoFirst.getId(), 2L));
     }
 
+    @Test
+    @DisplayName("내가 참여한 방만 시작 시각, 방 id가 큰 순서로 정렬해 조회한다")
+    void participatedRooms_returnsOnlyMyRoomsOrderedByStartAtThenIdDesc() {
+        // given
+        Member fan = fans.get(0);
+        Member otherFan = fans.get(1);
+        WatchingRoom earliest = givenRoom(NOW.minusDays(1), true);
+        WatchingRoom sameStartFirst = givenRoom(NOW, true);
+        WatchingRoom sameStartSecond = givenRoom(NOW, false);
+        WatchingRoom notParticipated = givenRoom(NOW.plusDays(1), true);
+        givenParticipation(fan, earliest, sameStartFirst, sameStartSecond);
+        givenParticipation(otherFan, sameStartFirst, notParticipated);
+
+        // when
+        Page<WatchingRoom> result = roomParticipantRepository
+                .findMyHistories(fan.getId(), PageRequest.of(0, 10));
+
+        // then
+        assertThat(result.getContent())
+                .extracting(WatchingRoom::getId)
+                .containsExactly(
+                        sameStartSecond.getId(), sameStartFirst.getId(), earliest.getId());
+        assertThat(result.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("요청한 태그를 모두 가진 방 중 내가 참여한 방만 조회한다")
+    void requestedTags_returnsOnlyParticipatedRoomsHavingAllOfThem() {
+        // given
+        Member fan = fans.get(0);
+        WatchingRoom bothTags = givenRoom(NOW.minusDays(1), true);
+        WatchingRoom onlyIve = givenRoom(NOW.minusHours(1), true);
+        WatchingRoom bothTagsNotParticipated = givenRoom(NOW, true);
+        givenTags(bothTags, ive, comeback);
+        givenTags(onlyIve, ive);
+        givenTags(bothTagsNotParticipated, ive, comeback);
+        givenParticipation(fan, bothTags, onlyIve);
+
+        // when
+        Page<WatchingRoom> result = roomParticipantRepository.findMyHistoriesWithAllTags(
+                fan.getId(), List.of("IVE", "컴백"), 2, PageRequest.of(0, 10));
+
+        // then
+        assertThat(result.getContent())
+                .extracting(WatchingRoom::getId)
+                .containsExactly(bothTags.getId());
+        assertThat(result.getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("요청한 태그 중 없는 태그가 있으면 빈 목록을 돌려준다")
+    void requestedTagNotExisting_returnsEmpty() {
+        // given
+        Member fan = fans.get(0);
+        WatchingRoom room = givenRoom(NOW, true);
+        givenTags(room, ive, comeback);
+        givenParticipation(fan, room);
+
+        // when
+        Page<WatchingRoom> result = roomParticipantRepository.findMyHistoriesWithAllTags(
+                fan.getId(), List.of("IVE", "에스파"), 2, PageRequest.of(0, 10));
+
+        // then
+        assertThat(result.getContent()).isEmpty();
+    }
+
     // === given ===
 
     private Member givenMember(String loginId) {
@@ -132,6 +210,23 @@ public class RoomParticipantRepositoryTest {
         for (Member fan : fans.subList(0, count)) {
             roomParticipantRepository.save(
                     RoomParticipant.builder().room(room).member(fan).build());
+        }
+    }
+
+    private void givenParticipation(Member member, WatchingRoom... rooms) {
+        for (WatchingRoom room : rooms) {
+            roomParticipantRepository.save(
+                    RoomParticipant.builder().room(room).member(member).build());
+        }
+    }
+
+    private void givenTags(WatchingRoom room, Tag... tags) {
+        for (Tag tag : tags) {
+            watchingRoomTagRepository.save(WatchingRoomTag.builder()
+                    .room(room)
+                    .tag(tag)
+                    .displayName(tag.getName())
+                    .build());
         }
     }
 }
