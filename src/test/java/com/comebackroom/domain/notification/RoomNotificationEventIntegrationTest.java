@@ -23,20 +23,22 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.http.HttpHeaders;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import static com.comebackroom.domain.notification.enums.NotificationType.*;
+import static com.comebackroom.domain.notification.enums.NotificationType.ROOM_DELETED;
+import static com.comebackroom.domain.notification.enums.NotificationType.ROOM_STARTED;
+import static com.comebackroom.domain.notification.enums.NotificationType.WAITING_ROOM_OPENED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -94,6 +96,8 @@ public class RoomNotificationEventIntegrationTest {
         memberRepository.deleteAllInBatch();
     }
 
+    // ===== 라이브 시작 알림 (기존) =====
+
     @Test
     @DisplayName("라이브 시작 이벤트가 커밋되면 알림 신청자에게만 ROOM_STARTED 알림을 1개씩 저장한다")
     void notifySubscribersWhenRoomStarted() {
@@ -149,7 +153,7 @@ public class RoomNotificationEventIntegrationTest {
                 .containsExactlyInAnyOrder(subscriber1.getId(), subscriber2.getId());
     }
 
-    // 시청방 삭제 알림
+    // ===== 시청방 삭제 알림 (CBR-129) =====
 
     @Test
     @DisplayName("방을 삭제하기 전에 이벤트를 발행하면 FK 오류 없이 방이 삭제되고 신청자에게만 ROOM_DELETED 알림이 1개씩 저장된다")
@@ -242,7 +246,7 @@ public class RoomNotificationEventIntegrationTest {
 
         // then
         assertThat(body(stream))
-                .contains("event:connect")
+                .contains("event:connect")              // 연결 자체는 정상이었는지 먼저 확인
                 .doesNotContain("event:notification");
     }
 
@@ -257,6 +261,8 @@ public class RoomNotificationEventIntegrationTest {
         assertThat(isSubscribed(room, subscriber1)).isTrue();
         assertThat(isSubscribed(room, subscriber2)).isTrue();
     }
+
+    // ===== 실행 헬퍼 =====
 
     private void publishInTransaction(Object event) {
         transactionTemplate.executeWithoutResult(status -> eventPublisher.publishEvent(event));
@@ -280,6 +286,8 @@ public class RoomNotificationEventIntegrationTest {
         watchingRoomRepository.delete(managed);
     }
 
+    // ===== 조회 헬퍼 =====
+
     private List<Long> notifiedMemberIds(NotificationType type) {
         return jdbcTemplate.queryForList(
                 "SELECT member_id FROM notifications WHERE room_id = ? AND type = ?",
@@ -302,6 +310,8 @@ public class RoomNotificationEventIntegrationTest {
     private boolean isSubscribed(WatchingRoom target, Member member) {
         return notificationSubscriptionRepository.existsByRoomIdAndMemberId(target.getId(), member.getId());
     }
+
+    // ===== 저장 헬퍼 =====
 
     private Member saveMember(String loginId) {
         return memberRepository.save(
@@ -344,6 +354,8 @@ public class RoomNotificationEventIntegrationTest {
                 .videoThumbnailUrl(THUMBNAIL_URL)
                 .build());
     }
+
+    // ===== SSE 헬퍼 =====
 
     private MvcResult openStream(Member member) throws Exception {
         return mockMvc.perform(get(STREAM_URL)

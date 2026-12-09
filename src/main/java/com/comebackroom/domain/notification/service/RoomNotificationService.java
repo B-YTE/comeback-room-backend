@@ -45,7 +45,7 @@ public class RoomNotificationService {
     public List<CreatedNotification> createRoomDeletedNotifications(RoomDeletedEvent event) {
         Long roomId = event.roomId();
 
-        // 1. 신청자에게 ROOM_DELETED 알림 저장
+        // 1. 신청자에게 ROOM_DELETED 알림 저장 (다시 찾을 수 있도록 room_id는 잠시 roomId로 둔다)
         int createdCount = notificationRepository.insertForSubscribers(
                 roomId,
                 NotificationType.ROOM_DELETED.name(),
@@ -58,13 +58,11 @@ public class RoomNotificationService {
         // 2. 방금 저장한 알림을 SSE 전송 목록으로 변환
         List<CreatedNotification> createdNotifications = (createdCount == 0)
                 ? List.of()
-                : notificationRepository.findAllByRoomIdAndType(roomId, NotificationType.ROOM_DELETED).stream()
-                .map(notification -> new CreatedNotification(
-                        notification.getMember().getId(),
-                        NotificationResponse.withoutRoom(notification)))
+                : notificationRepository.findRowsByRoomIdAndType(roomId, NotificationType.ROOM_DELETED).stream()
+                .map(row -> new CreatedNotification(row.memberId(), NotificationResponse.withoutRoom(row)))
                 .toList();
 
-        // 3. 이 방을 가리키는 알림의 room_id를 NULL로
+        // 3. 이 방을 가리키는 알림(기존 대기방 알림 + 방금 저장한 알림)의 room_id를 NULL로
         int clearedCount = notificationRepository.clearRoomReference(roomId);
 
         // 4. 이 방의 알림 신청 삭제

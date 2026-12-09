@@ -1,6 +1,7 @@
 package com.comebackroom.domain.notification.repository;
 
 import com.comebackroom.domain.notification.dto.query.NotificationCount;
+import com.comebackroom.domain.notification.dto.query.NotificationRow;
 import com.comebackroom.domain.notification.entity.Notification;
 import com.comebackroom.domain.notification.enums.NotificationType;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
@@ -92,6 +93,20 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     // 방금 저장한 알림 조회
     List<Notification> findAllByRoomIdAndType(Long roomId, NotificationType type);
 
+    // 엔티티가 아니라 DTO로 조회한다 → 삭제 트랜잭션의 영속성 컨텍스트에 알림 엔티티를 남기지 않는다
+    @Query("""
+        SELECT NEW com.comebackroom.domain.notification.dto.query.NotificationRow(
+            n.id, n.member.id, n.type, n.title, n.content,
+            n.videoTitle, n.videoThumbnailUrl, n.isRead, n.createdAt
+        )
+        FROM Notification n
+        WHERE n.room.id = :roomId
+            AND n.type = :type
+        ORDER BY n.id ASC
+        """)
+    List<NotificationRow> findRowsByRoomIdAndType(@Param("roomId") Long roomId,
+                                                  @Param("type") NotificationType type);
+
     @Modifying
     @Query("""
         DELETE FROM Notification n
@@ -109,6 +124,4 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         WHERE n.room.id = :roomId
         """)
     int clearRoomReference(@Param("roomId") Long roomId);
-
-    Long room(WatchingRoom room);
 }

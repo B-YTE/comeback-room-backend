@@ -13,8 +13,8 @@ public interface NotificationSubscriptionRepository extends JpaRepository<Notifi
     // 삭제될 방의 알림 신청을 한 번에 삭제
     @Modifying
     @Query("""
-        DELETE FROM Notification n
-        WHERE n.room.id = :roomId
+        DELETE FROM NotificationSubscription s
+        WHERE s.room.id = :roomId
         """)
     int deleteAllInRoom(@Param("roomId") Long roomId);
 }
