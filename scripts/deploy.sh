@@ -31,10 +31,46 @@ if ! docker container inspect "$VALKEY" > /dev/null 2>&1; then
 fi
 docker start "$VALKEY" > /dev/null
 
+# 3-1. Kafka (없을 때만 만듦)
+KAFKA=comebackroom-kafka
+if ! docker container inspect "$KAFKA" > /dev/null 2>&1; then
+  docker run -d --name "$KAFKA" --network "$NETWORK" --restart unless-stopped \
+    -v comebackroom-kafka-data:/var/lib/kafka/data \
+    --log-opt max-size=10m --log-opt max-file=3 \
+    -e KAFKA_NODE_ID=1 \
+    -e KAFKA_PROCESS_ROLES=broker,controller \
+    -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 \
+    -e KAFKA_LISTENERS=PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093 \
+    -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://comebackroom-kafka:9092 \
+    -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+    -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
+    -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+    -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+    -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+    -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false \
+    -e KAFKA_LOG_DIRS=/var/lib/kafka/data \
+    -e KAFKA_LOG_RETENTION_HOURS=72 \
+    -e KAFKA_HEAP_OPTS="-Xmx256m -Xms256m" \
+    apache/kafka:4.0.0
+fi
+docker start "$KAFKA" > /dev/null
+for i in $(seq 1 30); do
+  if docker exec -e KAFKA_HEAP_OPTS="-Xmx64m" "$KAFKA" \
+      /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1; then
+    break
+  fi
+  if [ "$i" = 30 ]; then
+    echo "Kafka 준비 실패" >&2
+    docker logs --tail 100 "$KAFKA" >&2 || true
+    exit 1
+  fi
+  sleep 2
+done
+
 # 4. 앱 컨테이너 교체
 docker rm -f "$NAME" 2>/dev/null || true
 docker run -d --name "$NAME" --network "$NETWORK" --restart unless-stopped -p 8080:8080 --env-file "$ENV_FILE" \
-  -e SPRING_PROFILES_ACTIVE=prod -e JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=55" \
+  -e SPRING_PROFILES_ACTIVE=prod -e JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=45" \
   --log-driver awslogs --log-opt awslogs-region="$REGION" --log-opt awslogs-group=/comebackroom/prod/app \
   --log-opt awslogs-stream="${NAME}-${TAG}" "$IMAGE"
 
