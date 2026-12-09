@@ -25,7 +25,10 @@ public enum WatchingRoomErrorCode implements ErrorCode {
     WATCHING_ROOM_CREATE_CONFLICT(HttpStatus.CONFLICT, "같은 요청이 처리 중입니다. 잠시 후 다시 시도해 주세요."),
     INVALID_START_TIME(HttpStatus.BAD_REQUEST, "시작 시간은 현재로부터 5분 이후, 30일 이내여야 합니다."),
     WATCHING_ROOM_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "진행 예정이거나 진행 중인 시청방은 최대 10개까지 만들 수 있습니다."),
-    WATCHING_ROOM_TIME_OVERLAP(HttpStatus.CONFLICT, "같은 시간대에 이미 내가 만든 시청방이 있습니다.");
+    WATCHING_ROOM_TIME_OVERLAP(HttpStatus.CONFLICT, "같은 시간대에 이미 내가 만든 시청방이 있습니다."),
+
+    NOT_WATCHING_ROOM_HOST(HttpStatus.FORBIDDEN, "시청방의 방장만 사용할 수 있는 기능입니다."),
+    WATCHING_ROOM_NOT_DELETABLE(HttpStatus.CONFLICT, "진행 예정인 시청방만 삭제할 수 있습니다.");
 
     private final HttpStatus httpStatus;
     private final String message;
