@@ -4,6 +4,7 @@ import com.comebackroom.domain.notification.dto.query.NotificationCount;
 import com.comebackroom.domain.notification.dto.response.NotificationListResponse;
 import com.comebackroom.domain.notification.dto.response.NotificationReadAllResponse;
 import com.comebackroom.domain.notification.dto.response.NotificationReadResponse;
+import com.comebackroom.domain.notification.dto.response.NotificationResponse;
 import com.comebackroom.domain.notification.entity.Notification;
 import com.comebackroom.domain.notification.exception.NotificationErrorCode;
 import com.comebackroom.domain.notification.repository.NotificationRepository;
@@ -44,6 +45,14 @@ public class NotificationService {
         return NotificationListResponse.of(notifications, count, page, size);
     }
 
+    @Transactional(readOnly = true)
+    public List<NotificationResponse> getNotificationsAfter(Long memberId, Long lastEventId) {
+        LocalDateTime since = retentionStart();
+        return notificationRepository.findAllAfter(memberId, lastEventId, since).stream()
+                .map(NotificationResponse::from)
+                .toList();
+    }
+
     @Transactional
     public NotificationReadResponse readNotification(Long memberId, Long notificationId) {
         LocalDateTime since = retentionStart();
@@ -62,6 +71,12 @@ public class NotificationService {
         int updatedCount = notificationRepository.markAllAsRead(memberId, since);
 
         return new NotificationReadAllResponse(updatedCount);
+    }
+
+    @Transactional
+    public int deleteExpiredNotifications() {
+        LocalDateTime since = retentionStart();
+        return notificationRepository.deleteAllCreatedBefore(since);
     }
 
     private LocalDateTime retentionStart() {

@@ -28,7 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
-import static com.comebackroom.domain.notification.enums.NotificationType.WAITING_ROOM_CREATED;
+import static com.comebackroom.domain.notification.enums.NotificationType.WAITING_ROOM_OPENED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
@@ -108,7 +108,7 @@ class NotificationListIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearerToken(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.notifications[0].notificationId").value(notification.getId()))
-                .andExpect(jsonPath("$.data.notifications[0].type").value(WAITING_ROOM_CREATED.name()))
+                .andExpect(jsonPath("$.data.notifications[0].type").value(WAITING_ROOM_OPENED.name()))
                 .andExpect(jsonPath("$.data.notifications[0].title").value("대기방 오픈"))
                 .andExpect(jsonPath("$.data.notifications[0].content").value("대기방 오픈 내용"))
                 .andExpect(jsonPath("$.data.notifications[0].roomId").value(room.getId()))
@@ -316,7 +316,7 @@ class NotificationListIntegrationTest {
         return notificationRepository.save(Notification.builder()
                 .member(owner)
                 .room(room)
-                .type(WAITING_ROOM_CREATED)
+                .type(WAITING_ROOM_OPENED)
                 .title(title)
                 .content(title + " 내용")
                 .videoTitle(room != null ? room.getVideoTitle() : null)

@@ -5,14 +5,17 @@ import com.comebackroom.domain.notification.dto.response.NotificationReadAllResp
 import com.comebackroom.domain.notification.dto.response.NotificationReadResponse;
 import com.comebackroom.domain.notification.response.NotificationSuccessCode;
 import com.comebackroom.domain.notification.service.NotificationService;
+import com.comebackroom.domain.notification.sse.NotificationSseService;
 import com.comebackroom.global.response.ApiResponse;
 import com.comebackroom.global.security.principal.MemberPrincipal;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 public class NotificationController {
 
     private final NotificationService notificationService;
+    private final NotificationSseService notificationSseService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<NotificationListResponse>> getNotifications(
@@ -30,6 +34,16 @@ public class NotificationController {
         NotificationListResponse response =
                 notificationService.getNotifications(principal.memberId(), page, size);
         return ApiResponse.success(NotificationSuccessCode.NOTIFICATION_LIST_RETRIEVED, response);
+    }
+
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter connect(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @RequestHeader(value = "Last-Event-ID", required = false) Long lastEventIdHeader,
+            @RequestParam(value = "lastEventId", required = false) Long lastEventIdParam
+    ) {
+        Long lastEventId = (lastEventIdHeader != null) ? lastEventIdHeader : lastEventIdParam;
+        return notificationSseService.connect(principal.memberId(), lastEventId);
     }
 
     @PatchMapping("/{notificationId}/read")
