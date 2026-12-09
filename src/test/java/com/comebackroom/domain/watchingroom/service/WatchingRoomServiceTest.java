@@ -60,6 +60,7 @@ public class WatchingRoomServiceTest {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 1, 21, 0);
     private static final Long ROOM_ID = 1L;
+    private static final String ROOM_TITLE = "아이브 팬미팅";
     private static final Long MEMBER_ID = 10L;
     private static final String TAB_ID = "tab-1";
     private static final String TICKET = "ticket-1";
@@ -412,6 +413,8 @@ public class WatchingRoomServiceTest {
         @DisplayName("방장이 시작 전 방을 삭제하면 태그와 투표를 지우고, 삭제 이벤트를 발행한 뒤 방을 지운다")
         void deleteScheduledRoom_publishesEventBeforeDeletingRoom() {
             // given
+            given(room.getId()).willReturn(ROOM_ID);
+            given(room.getTitle()).willReturn(ROOM_TITLE);
             given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
             given(room.isHost(MEMBER_ID)).willReturn(true);
             given(room.isDeletableAt(NOW)).willReturn(true);
@@ -423,7 +426,7 @@ public class WatchingRoomServiceTest {
             InOrder inOrder = inOrder(watchingRoomTagService, pollService, watchingRoomRepository, eventPublisher);
             inOrder.verify(watchingRoomTagService).detachAll(ROOM_ID);
             inOrder.verify(pollService).deleteAllByRoomId(ROOM_ID);
-            inOrder.verify(eventPublisher).publishEvent(new RoomDeletedEvent(ROOM_ID));
+            inOrder.verify(eventPublisher).publishEvent(new RoomDeletedEvent(ROOM_ID, ROOM_TITLE, null, null));
             inOrder.verify(watchingRoomRepository).delete(room);
         }
 

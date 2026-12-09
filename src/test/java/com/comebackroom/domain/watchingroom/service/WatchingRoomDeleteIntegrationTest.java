@@ -6,8 +6,11 @@ import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.notification.entity.Notification;
 import com.comebackroom.domain.notification.entity.NotificationSubscription;
 import com.comebackroom.domain.notification.enums.NotificationType;
+import com.comebackroom.domain.notification.listener.RoomNotificationEventListener;
 import com.comebackroom.domain.notification.repository.NotificationRepository;
 import com.comebackroom.domain.notification.repository.NotificationSubscriptionRepository;
+import com.comebackroom.domain.notification.service.RoomNotificationService;
+import com.comebackroom.domain.notification.sse.NotificationSseService;
 import com.comebackroom.domain.poll.dto.request.VotePollRequest;
 import com.comebackroom.domain.poll.entity.Poll;
 import com.comebackroom.domain.poll.entity.PollVote;
@@ -61,6 +64,7 @@ import static org.awaitility.Awaitility.await;
 @Import({
         TestcontainersConfiguration.class, JpaConfig.class,
         WatchingRoomService.class, WatchingRoomTagService.class, PollService.class,
+        RoomNotificationService.class, RoomNotificationEventListener.class,
         WatchingRoomDeleteIntegrationTest.FixedClockConfig.class
 })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -87,6 +91,8 @@ public class WatchingRoomDeleteIntegrationTest {
     private YoutubeVideoResolver videoResolver;
     @MockitoBean
     private TagService tagService;
+    @MockitoBean
+    private NotificationSseService notificationSseService;
 
     @Autowired
     private WatchingRoomService service;

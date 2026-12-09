@@ -177,7 +177,7 @@ public class WatchingRoomService {
 
         pollService.deleteAllByRoomId(roomId);
 
-        eventPublisher.publishEvent(new RoomDeletedEvent(roomId));
+        eventPublisher.publishEvent(RoomDeletedEvent.from(room));
 
         watchingRoomRepository.delete(room);
     }
