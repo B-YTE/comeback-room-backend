@@ -3,6 +3,7 @@ package com.comebackroom.domain.notification.repository;
 import com.comebackroom.domain.notification.dto.query.NotificationCount;
 import com.comebackroom.domain.notification.entity.Notification;
 import com.comebackroom.domain.notification.enums.NotificationType;
+import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -108,4 +109,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
         WHERE n.room.id = :roomId
         """)
     int clearRoomReference(@Param("roomId") Long roomId);
+
+    Long room(WatchingRoom room);
 }

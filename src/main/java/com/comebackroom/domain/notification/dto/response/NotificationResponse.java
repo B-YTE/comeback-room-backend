@@ -20,7 +20,14 @@ public record NotificationResponse(
     public static NotificationResponse from(Notification notification) {
         WatchingRoom room = notification.getRoom();
         Long roomId = (room != null) ? room.getId() : null;
+        return of(notification, roomId);
+    }
 
+    public static NotificationResponse withoutRoom(Notification notification) {
+        return of(notification, null);
+    }
+
+    private static NotificationResponse of(Notification notification, Long roomId) {
         return new NotificationResponse(
                 notification.getId(),
                 notification.getType(),

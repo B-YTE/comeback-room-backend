@@ -3,7 +3,9 @@ package com.comebackroom.domain.notification.service;
 import com.comebackroom.domain.notification.dto.response.NotificationResponse;
 import com.comebackroom.domain.notification.enums.NotificationType;
 import com.comebackroom.domain.notification.repository.NotificationRepository;
+import com.comebackroom.domain.notification.repository.NotificationSubscriptionRepository;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.event.RoomDeletedEvent;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +28,7 @@ public class RoomNotificationService {
     private static final String ROOM_DELETED_CONTENT = "";
 
     private final NotificationRepository notificationRepository;
+    private final NotificationSubscriptionRepository notificationSubscriptionRepository;
     private final WatchingRoomRepository watchingRoomRepository;
     private final Clock clock;
 
@@ -37,12 +40,39 @@ public class RoomNotificationService {
                 ROOM_STARTED_CONTENT_FORMAT.formatted(room.getTitle()));
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public List<CreatedNotification> createRoomDeletedNotifications(Long roomId) {
-        WatchingRoom room = findRoom(roomId);
-        return createForSubscribers(room, NotificationType.ROOM_DELETED,
-                ROOM_DELETED_TITLE_FORMAT.formatted(room.getTitle()),
-                ROOM_DELETED_CONTENT);
+    // 시청방 삭제 트랜잭션 안에서 방을 삭제하기 전에 호출된다
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<CreatedNotification> createRoomDeletedNotifications(RoomDeletedEvent event) {
+        Long roomId = event.roomId();
+
+        // 1. 신청자에게 ROOM_DELETED 알림 저장
+        int createdCount = notificationRepository.insertForSubscribers(
+                roomId,
+                NotificationType.ROOM_DELETED.name(),
+                ROOM_DELETED_TITLE_FORMAT.formatted(event.roomTitle()),
+                ROOM_DELETED_CONTENT,
+                event.videoTitle(),
+                event.videoThumbnailUrl(),
+                LocalDateTime.now(clock));
+
+        // 2. 방금 저장한 알림을 SSE 전송 목록으로 변환
+        List<CreatedNotification> createdNotifications = (createdCount == 0)
+                ? List.of()
+                : notificationRepository.findAllByRoomIdAndType(roomId, NotificationType.ROOM_DELETED).stream()
+                .map(notification -> new CreatedNotification(
+                        notification.getMember().getId(),
+                        NotificationResponse.withoutRoom(notification)))
+                .toList();
+
+        // 3. 이 방을 가리키는 알림의 room_id를 NULL로
+        int clearedCount = notificationRepository.clearRoomReference(roomId);
+
+        // 4. 이 방의 알림 신청 삭제
+        int deletedSubscriptionCount = notificationSubscriptionRepository.deleteAllInRoom(roomId);
+
+        log.info("시청방 삭제 알림 처리 roomId={} created={} cleared={} deletedSubscriptions={}",
+                roomId, createdCount, clearedCount, deletedSubscriptionCount);
+        return createdNotifications;
     }
 
     private WatchingRoom findRoom(Long roomId) {
