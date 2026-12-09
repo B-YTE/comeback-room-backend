@@ -2,22 +2,22 @@ package com.comebackroom.domain.watchingroom.controller;
 
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
-import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
-import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
-import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse;
-import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailResponse;
-import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse;
+import com.comebackroom.domain.watchingroom.dto.response.*;
 import com.comebackroom.domain.watchingroom.response.WatchingRoomSuccessCode;
 import com.comebackroom.domain.watchingroom.service.WatchingRoomService;
 import com.comebackroom.global.response.ApiResponse;
 import com.comebackroom.global.security.principal.MemberPrincipal;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -115,6 +115,40 @@ public class WatchingRoomController {
 
         return ApiResponse.success(
                 WatchingRoomSuccessCode.WATCHING_ROOM_RETRIEVED, response
+        );
+    }
+
+    // 내가 만든 방 목록 조회
+    @GetMapping("/members/me/watching-rooms")
+    public ResponseEntity<ApiResponse<MyWatchingRoomListResponse>> getMyRooms(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @RequestParam(required = false) @Size(max = 10) List<String> tags,
+            @RequestParam(defaultValue = "0") @Min(0) Integer page,
+            @RequestParam(defaultValue = "5") @Min(1) @Max(50) Integer size
+    ) {
+        MyWatchingRoomListResponse response = roomService.getMyRooms(
+                principal.memberId(), tags, page, size
+        );
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.MY_WATCHING_ROOM_LIST_RETRIEVED, response
+        );
+    }
+
+    // 시청 기록 목록 조회
+    @GetMapping("/members/me/watching-histories")
+    public ResponseEntity<ApiResponse<WatchingHistoryListResponse>> getMyHistories(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @RequestParam(required = false) @Size(max = 10) List<String> tags,
+            @RequestParam(defaultValue = "0") @Min(0) Integer page,
+            @RequestParam(defaultValue = "5") @Min(1) @Max(50) Integer size
+    ) {
+        WatchingHistoryListResponse response = roomService.getMyHistories(
+                principal.memberId(), tags, page, size
+        );
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.WATCHING_HISTORY_LIST_RETRIEVED, response
         );
     }
 
