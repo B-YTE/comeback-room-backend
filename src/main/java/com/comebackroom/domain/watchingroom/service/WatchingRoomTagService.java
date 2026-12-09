@@ -41,4 +41,9 @@ public class WatchingRoomTagService {
                 .stream().map(WatchingRoomTag::getDisplayName).toList();
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void detachAll(Long roomId) {
+        watchingRoomTagRepository.deleteAllByRoomId(roomId);
+    }
+
 }
