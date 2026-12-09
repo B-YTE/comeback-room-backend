@@ -77,6 +77,17 @@ public class WatchingRoomController {
         );
     }
 
+    // 시청방 삭제
+    @DeleteMapping("/watching-rooms/{roomId}")
+    public ResponseEntity<ApiResponse<Void>> deleteRoom(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @PathVariable(name = "roomId") Long roomId
+    ) {
+        roomService.deleteRoom(principal.memberId(), roomId);
+
+        return ApiResponse.success(WatchingRoomSuccessCode.WATCHING_ROOM_DELETED);
+    }
+
     // 시청방 참여자 목록 조회
     @GetMapping("/watching-rooms/{roomId}/participants")
     public ResponseEntity<ApiResponse<WatchingRoomParticipantListResponse>> getRoomParticipants(

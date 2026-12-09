@@ -3,6 +3,7 @@ package com.comebackroom.domain.watchingroom.service;
 import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
+import com.comebackroom.domain.poll.service.PollService;
 import com.comebackroom.domain.watchingroom.dto.query.RoomWithParticipantCount;
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
@@ -14,6 +15,7 @@ import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipant
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
+import com.comebackroom.domain.watchingroom.event.RoomDeletedEvent;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
@@ -25,6 +27,7 @@ import com.comebackroom.global.exception.GlobalErrorCode;
 import com.comebackroom.global.websocket.ticket.WebSocketTicketStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -56,10 +59,14 @@ public class WatchingRoomService {
     private final WatchingRoomCreator roomCreator;
     private final YoutubeVideoResolver videoResolver;
 
+    private final PollService pollService;
+
     private final WatchingRoomRepository watchingRoomRepository;
     private final RoomParticipantRepository roomParticipantRepository;
     private final MemberRepository memberRepository;
     private final ProfileRepository profileRepository;
+
+    private final ApplicationEventPublisher eventPublisher;
 
 
     // 시청방 참가
@@ -156,6 +163,32 @@ public class WatchingRoomService {
 
         log.info("시청방 생성 성공 roomId={} memberId={}", createdRoom.room().getId(), requesterId);
         return CreateWatchingRoomResponse.of(createdRoom, profile.getNickname());
+    }
+
+    // 시청방 삭제
+    @Transactional
+    public void deleteRoom(Long requesterId, Long roomId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WatchingRoom room = getRoom(roomId);
+
+        validateDeletable(requesterId, room, now);
+
+        watchingRoomTagService.detachAll(roomId);
+
+        pollService.deleteAllByRoomId(roomId);
+
+        eventPublisher.publishEvent(new RoomDeletedEvent(roomId));
+
+        watchingRoomRepository.delete(room);
+    }
+
+    private void validateDeletable(Long memberId, WatchingRoom room, LocalDateTime now) {
+        if (!room.isHost(memberId)) {
+            throw new BusinessException(WatchingRoomErrorCode.NOT_WATCHING_ROOM_HOST);
+        }
+        if (!room.isDeletableAt(now)) {
+            throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_DELETABLE);
+        }
     }
 
     // 시청방 참여자 목록 조회

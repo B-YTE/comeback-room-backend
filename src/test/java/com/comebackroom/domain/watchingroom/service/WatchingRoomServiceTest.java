@@ -4,6 +4,7 @@ import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
+import com.comebackroom.domain.poll.service.PollService;
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
@@ -12,6 +13,7 @@ import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailRespo
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
+import com.comebackroom.domain.watchingroom.event.RoomDeletedEvent;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
@@ -27,8 +29,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 
@@ -47,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,6 +72,8 @@ public class WatchingRoomServiceTest {
     @Mock private WatchingRoomTagService watchingRoomTagService;
     @Mock private WatchingRoomCreator roomCreator;
     @Mock private YoutubeVideoResolver videoResolver;
+    @Mock private PollService pollService;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @Mock private WatchingRoomRepository watchingRoomRepository;
     @Mock private RoomParticipantRepository roomParticipantRepository;
@@ -86,9 +93,9 @@ public class WatchingRoomServiceTest {
         Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
         service = new WatchingRoomService(
                 clock, presenceStore, ticketStore, watchingRoomTagService,
-                roomCreator, videoResolver,
+                roomCreator, videoResolver, pollService,
                 watchingRoomRepository, roomParticipantRepository,
-                memberRepository, profileRepository
+                memberRepository, profileRepository, eventPublisher
         );
     }
 
@@ -365,6 +372,68 @@ public class WatchingRoomServiceTest {
         private CreateWatchingRoomRequest givenRequest(LocalDateTime startAt) {
             return new CreateWatchingRoomRequest("IVE 컴백 무대 같이 보기",
                     "https://youtube.com/watch?v=ive-attitude", true, null, MAX_PARTICIPANTS, startAt, null);
+        }
+    }
+
+    @Nested
+    @DisplayName("시청방 삭제")
+    class DeleteRoom {
+
+        @Test
+        @DisplayName("방장이 아니면 거부하고, 아무것도 지우지 않는다")
+        void deleteByNonHost_isRejectedWithoutDeleting() {
+            // given
+            given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+            given(room.isHost(MEMBER_ID)).willReturn(false);
+
+            // when & then
+            assertThatThrownBy(() -> service.deleteRoom(MEMBER_ID, ROOM_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(WatchingRoomErrorCode.NOT_WATCHING_ROOM_HOST));
+            thenNothingDeleted();
+        }
+
+        @Test
+        @DisplayName("진행 중이거나 종료된 방은 삭제할 수 없고, 아무것도 지우지 않는다")
+        void deleteNotDeletableRoom_isRejectedWithoutDeleting() {
+            // given
+            given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+            given(room.isHost(MEMBER_ID)).willReturn(true);
+            given(room.isDeletableAt(NOW)).willReturn(false);
+
+            // when & then
+            assertThatThrownBy(() -> service.deleteRoom(MEMBER_ID, ROOM_ID))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.getErrorCode()).isEqualTo(WatchingRoomErrorCode.WATCHING_ROOM_NOT_DELETABLE));
+            thenNothingDeleted();
+        }
+
+        @Test
+        @DisplayName("방장이 시작 전 방을 삭제하면 태그와 투표를 지우고, 삭제 이벤트를 발행한 뒤 방을 지운다")
+        void deleteScheduledRoom_publishesEventBeforeDeletingRoom() {
+            // given
+            given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+            given(room.isHost(MEMBER_ID)).willReturn(true);
+            given(room.isDeletableAt(NOW)).willReturn(true);
+
+            // when
+            service.deleteRoom(MEMBER_ID, ROOM_ID);
+
+            // then
+            InOrder inOrder = inOrder(watchingRoomTagService, pollService, watchingRoomRepository, eventPublisher);
+            inOrder.verify(watchingRoomTagService).detachAll(ROOM_ID);
+            inOrder.verify(pollService).deleteAllByRoomId(ROOM_ID);
+            inOrder.verify(eventPublisher).publishEvent(new RoomDeletedEvent(ROOM_ID));
+            inOrder.verify(watchingRoomRepository).delete(room);
+        }
+
+        // === then ===
+
+        private void thenNothingDeleted() {
+            then(watchingRoomTagService).shouldHaveNoInteractions();
+            then(pollService).shouldHaveNoInteractions();
+            then(watchingRoomRepository).should(never()).delete(any(WatchingRoom.class));
+            then(eventPublisher).shouldHaveNoInteractions();
         }
     }
 
