@@ -1,5 +1,6 @@
 package com.comebackroom.domain.notification.dto.response;
 
+import com.comebackroom.domain.notification.dto.query.NotificationRow;
 import com.comebackroom.domain.notification.entity.Notification;
 import com.comebackroom.domain.notification.enums.NotificationType;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
@@ -20,7 +21,6 @@ public record NotificationResponse(
     public static NotificationResponse from(Notification notification) {
         WatchingRoom room = notification.getRoom();
         Long roomId = (room != null) ? room.getId() : null;
-
         return new NotificationResponse(
                 notification.getId(),
                 notification.getType(),
@@ -31,6 +31,20 @@ public record NotificationResponse(
                 notification.getVideoThumbnailUrl(),
                 notification.getIsRead(),
                 notification.getCreatedAt()
+        );
+    }
+
+    public static NotificationResponse withoutRoom(NotificationRow row) {
+        return new NotificationResponse(
+                row.notificationId(),
+                row.type(),
+                row.title(),
+                row.content(),
+                null,
+                row.videoTitle(),
+                row.videoThumbnailUrl(),
+                row.isRead(),
+                row.createdAt()
         );
     }
 }
