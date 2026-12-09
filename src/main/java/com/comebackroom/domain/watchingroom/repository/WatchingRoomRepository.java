@@ -1,6 +1,8 @@
 package com.comebackroom.domain.watchingroom.repository;
 
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -30,6 +32,32 @@ public interface WatchingRoomRepository extends JpaRepository<WatchingRoom, Long
             @Param("hostId") Long hostId,
             @Param("newStartAt") LocalDateTime newStartAt,
             @Param("newEndAt") LocalDateTime newEndAt);
+
+    @Query("""
+        SELECT r FROM WatchingRoom r
+        WHERE r.host.id = :memberId
+        ORDER BY r.startAt DESC, r.id DESC
+    """)
+    Page<WatchingRoom> findMyRooms(@Param("memberId") Long memberId, Pageable pageable);
+
+    @Query("""
+        SELECT r FROM WatchingRoom r
+        WHERE r.host.id = :memberId
+            AND r.id IN (
+                SELECT t.room.id FROM WatchingRoomTag t
+                WHERE t.tag.name IN :names
+                GROUP BY t.room.id
+                HAVING COUNT(DISTINCT t.tag.name) = :nameCount
+            )
+        ORDER BY r.startAt DESC, r.id DESC
+    """)
+    Page<WatchingRoom> findMyRoomsWithAllTags(
+            @Param("memberId") Long memberId,
+            @Param("names") List<String> names,
+            @Param("nameCount") long nameCount,
+            Pageable pageable
+    );
+
 
     @Query("""
         SELECT r.id
