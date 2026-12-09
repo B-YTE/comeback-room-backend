@@ -53,7 +53,7 @@ public class WatchingRoomRepositoryTest {
         void mixedRooms_countsOnlyMyRoomsNotEnded() {
             // given
             givenRoom(host, NOW.minusHours(1));
-            givenEndedRoom(host, NOW.plusDays(1));
+            givenRoom(host, NOW.minusDays(1));
             givenRoom(otherHost, NOW.plusDays(1));
             givenRoom(host, NOW.plusDays(2));
             givenRoom(host, NOW.minusHours(1).plusSeconds(1));
@@ -116,7 +116,7 @@ public class WatchingRoomRepositoryTest {
         @DisplayName("종료된 방과 다른 호스트의 방은 중복 확인에서 제외한다")
         void endedAndOtherHostRooms_areIgnored() {
             // given
-            givenEndedRoom(host, EXISTING_START);
+            givenRoom(host, EXISTING_START.minusDays(1));
             givenRoom(otherHost, EXISTING_START);
 
             // when
@@ -142,11 +142,5 @@ public class WatchingRoomRepositoryTest {
                 .isPublic(true)
                 .startAt(startAt)
                 .build());
-    }
-
-    private void givenEndedRoom(Member host, LocalDateTime startAt) {
-        WatchingRoom room = givenRoom(host, startAt);
-        room.start();
-        room.end();
     }
 }
