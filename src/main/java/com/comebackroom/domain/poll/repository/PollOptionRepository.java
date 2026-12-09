@@ -10,4 +10,11 @@ public interface PollOptionRepository extends JpaRepository<PollOption, Long> {
     @Modifying
     @Query("DELETE FROM PollOption o WHERE o.poll.id = :pollId")
     int bulkDeleteByPollId(@Param("pollId") Long pollId);
+
+    @Modifying
+    @Query("""
+        DELETE FROM PollOption o
+        WHERE o.poll.id IN (SELECT p.id FROM Poll p WHERE p.room.id = :roomId)
+    """)
+    int deleteAllByRoomId(@Param("roomId") Long roomId);
 }

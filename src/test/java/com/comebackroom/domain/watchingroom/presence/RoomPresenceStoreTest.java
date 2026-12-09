@@ -11,6 +11,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.time.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -378,12 +379,36 @@ public class RoomPresenceStoreTest {
         assertThat(store.findMemberIds(roomId)).containsExactly(2L);
     }
 
+    @Test
+    @DisplayName("방의 접속 기록을 지우면 접속자, 예약, 탭 기록이 모두 사라지고 다른 방은 그대로다")
+    void clearRoom_removesEveryRecordOfRoomOnly() {
+        // given
+        Long otherRoomId = ROOM_ID_SEQUENCE.incrementAndGet();
+        givenConnected(roomId, 1L, TAB_A);
+        givenConnected(roomId, 2L, TAB_A);
+        assertThat(store.reserve(roomId, 3L, MAX_PARTICIPANTS, HOLD)).isTrue();
+        givenConnected(otherRoomId, 1L, TAB_A);
+        assertThat(keysOf(roomId)).hasSize(4);
+
+        // when
+        store.clearRoom(roomId);
+
+        // then
+        assertThat(keysOf(roomId)).isEmpty();
+        assertThat(store.countMembers(roomId)).isZero();
+        assertThat(store.countMembers(otherRoomId)).isEqualTo(1L);
+    }
+
 
     // === given ===
 
     private void givenConnected(Long roomId, Long memberId, String tabId) {
         assertThat(store.reserve(roomId, memberId, MAX_PARTICIPANTS, HOLD)).isTrue();
         assertThat(store.connect(roomId, memberId, tabId)).isNotEqualTo(ConnectResult.NO_SEAT);
+    }
+
+    private Set<String> keysOf(Long roomId) {
+        return new StringRedisTemplate(connectionFactory).keys("presence:room:" + roomId + ":*");
     }
 
     private void runConcurrently(Runnable... tasks) throws Exception {

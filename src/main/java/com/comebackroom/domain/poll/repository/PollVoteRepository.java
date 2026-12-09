@@ -29,4 +29,11 @@ public interface PollVoteRepository extends JpaRepository<PollVote, Long> {
     int bulkDeleteByPollId(@Param("pollId") Long pollId);
 
     boolean existsByPollIdAndMemberId(Long pollId, Long memberId);
+
+    @Modifying
+    @Query("""
+        DELETE FROM PollVote v
+        WHERE v.poll.id IN (SELECT p.id FROM Poll p WHERE p.room.id = :roomId)
+    """)
+    int deleteAllByRoomId(@Param("roomId") Long roomId);
 }

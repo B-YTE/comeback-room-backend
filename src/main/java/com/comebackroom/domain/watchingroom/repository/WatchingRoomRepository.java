@@ -14,7 +14,6 @@ public interface WatchingRoomRepository extends JpaRepository<WatchingRoom, Long
         SELECT count(r) FROM WatchingRoom r
         WHERE r.host.id = :hostId
           AND r.endedAt > :now
-          AND r.status <> ENDED
         """)
     long countNotEndedByHost(
             @Param("hostId") Long hostId,
@@ -26,7 +25,6 @@ public interface WatchingRoomRepository extends JpaRepository<WatchingRoom, Long
         WHERE r.host.id = :hostId
             AND r.startAt < :newEndAt
             AND r.endedAt > :newStartAt
-            AND r.status <> ENDED
         """)
     boolean existsOverlappingByHost(
             @Param("hostId") Long hostId,

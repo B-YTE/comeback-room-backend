@@ -28,10 +28,11 @@ public class RoomActivityMessageIdConstraintTest {
     private static final String INSERT_ROOM_SQL = """
             INSERT INTO watching_rooms (
                 host_member_id, title, video_url, video_duration_seconds, video_thumbnail_url,
-                video_title, max_participants, is_public, status, start_at, created_at)
+                video_title, max_participants, is_public, status, start_at, created_at, ended_at)
             VALUES (
                 ?, '테스트 시청방', 'https://example.com/video', 600, 'https://example.com/thumbnail.png',
-                '테스트 영상', 10, TRUE, 'LIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                '테스트 영상', 10, TRUE, 'LIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                CURRENT_TIMESTAMP + INTERVAL '1 hour')
             RETURNING id
             """;
 

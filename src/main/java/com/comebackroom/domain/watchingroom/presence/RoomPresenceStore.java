@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -217,6 +218,23 @@ public class RoomPresenceStore {
         return toBoolean(result);
     }
 
+    // 방 정리 - 방이 삭제될 때 방의 접속 기록을 전부 정리
+    public void clearRoom(Long roomId) {
+        String membersKey = createMembersKey(roomId);
+
+        Set<String> memberIds = redisTemplate.opsForZSet().range(membersKey, 0, -1);
+
+        List<String> keys = new ArrayList<>();
+        keys.add(membersKey);
+        keys.add(createReservedKey(roomId));
+        if (memberIds != null) {
+            for (String memberId : memberIds) {
+                keys.add(createSessionsKey(roomId, Long.valueOf(memberId)));
+            }
+        }
+
+        redisTemplate.delete(keys);
+    }
 
 
     // 방의 예약 ZSET 키 (presence:room:1:reserved)
