@@ -97,7 +97,7 @@ public class EmailVerificationService {
         EmailVerification verification = emailVerificationRepository
                 .findWithLockByEmailAndPurpose(normalizedEmail, purpose)
                 .orElseThrow(() -> new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE));
-        LocalDateTime consumedAt = LocalDateTime.now(clock);
+        LocalDateTime consumedAt = currentDateTime();
         String tokenHash = hasher.hashToken(normalizedEmail, purpose, token);
         if (!verification.canConsumeToken(consumedAt)
                 || !hasher.matches(verification.getVerificationTokenHash(), tokenHash)) {
