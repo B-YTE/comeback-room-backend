@@ -13,6 +13,25 @@ spring:
   data:
     redis:
       timeout: 2s
+  kafka:
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      acks: all
+    consumer:
+      group-id: comebackroom
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        spring.json.trusted.packages: com.comebackroom.global.kafka
+  http:
+    serviceclient:
+      youtube:
+        base-url: https://youtube.googleapis.com/youtube/v3
+        connect-timeout: 500ms
+        read-timeout: 1s
 
 management:
   endpoints:
@@ -52,3 +71,6 @@ app:
     cookie-path: /api/v1/auth
     cookie-secure: ${REFRESH_TOKEN_COOKIE_SECURE:false}
     cookie-same-site: ${REFRESH_TOKEN_COOKIE_SAME_SITE:Lax}
+
+  youtube:
+    api-key: ${YOUTUBE_API_KEY}

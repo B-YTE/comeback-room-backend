@@ -3,6 +3,8 @@ package com.comebackroom.global.config;
 import com.comebackroom.global.security.config.CorsProperties;
 import com.comebackroom.global.websocket.handler.StompErrorHandler;
 import com.comebackroom.global.websocket.interceptor.StompAuthChannelInterceptor;
+import com.comebackroom.global.websocket.session.RoomSessionRegistry;
+import com.comebackroom.global.websocket.session.SessionRegistryHandlerDecorator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,6 +31,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final CorsProperties corsProperties;
     private final StompAuthChannelInterceptor stompAuthChannelInterceptor;
     private final StompErrorHandler stompErrorHandler;
+    private final RoomSessionRegistry roomSessionRegistry;
 
 
     @Override
@@ -60,6 +63,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
         // (새 연결이 맺어질 때) 연결이 열린 뒤 시간 안에 STOMP 프레임을 한 번도 보내지 않은 연결을 닫음
         registration.setTimeToFirstMessage(TIME_TO_FIRST_MESSAGE_MS);
+        registration.addDecoratorFactory(
+                handler -> new SessionRegistryHandlerDecorator(handler, roomSessionRegistry));
     }
 
     @Bean(name = "heartbeatTaskScheduler")

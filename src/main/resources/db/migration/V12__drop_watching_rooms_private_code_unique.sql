@@ -1,0 +1,1 @@
+ALTER TABLE watching_rooms DROP CONSTRAINT uk_watching_rooms_private_code;

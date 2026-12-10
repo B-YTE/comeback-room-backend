@@ -9,6 +9,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 @Entity
@@ -16,6 +17,8 @@ import java.time.LocalDateTime;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WatchingRoom extends BaseTimeEntity {
+
+    private static final Duration ENTRY_OPEN_BEFORE_START = Duration.ofMinutes(30);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -46,9 +49,11 @@ public class WatchingRoom extends BaseTimeEntity {
     @Column(name = "is_public", nullable = false)
     private Boolean isPublic;
 
-    @Column(name = "private_code", length = 50, unique = true)
+    @Column(name = "private_code", length = 50)
     private String privateCode;
 
+    // 스케줄러가 처리했다는 기록
+    // 판단은 시각 기준인 statusAt() 사용
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 50, nullable = false)
     private RoomStatus status;
@@ -56,8 +61,11 @@ public class WatchingRoom extends BaseTimeEntity {
     @Column(name = "start_at", nullable = false)
     private LocalDateTime startAt;
 
-    @Column(name = "ended_at")
+    @Column(name = "ended_at", nullable = false)
     private LocalDateTime endedAt;
+
+    @Column(name = "waiting_room_notified_at")
+    private LocalDateTime waitingRoomNotifiedAt;
 
     @Builder
     private WatchingRoom(Member host, String title, String videoUrl,
@@ -87,6 +95,10 @@ public class WatchingRoom extends BaseTimeEntity {
 
     }
 
+    public boolean isHost(Long memberId) {
+        return host.getId().equals(memberId);
+    }
+
     public void start() {
         if (status != RoomStatus.SCHEDULED) {
             throw new IllegalStateException("SCHEDULED 상태의 방만 시작할 수 있습니다. 현재: " + status);
@@ -101,8 +113,41 @@ public class WatchingRoom extends BaseTimeEntity {
         this.status = RoomStatus.ENDED;
     }
 
-    public boolean isDeletable() {
-        return status == RoomStatus.SCHEDULED;
+    public boolean isNotificationSubscribable(LocalDateTime now) {
+        return now.isBefore(startAt.minusMinutes(30));
+    }
+
+    public boolean isDeletableAt(LocalDateTime now) {
+        return statusAt(now) == RoomStatus.SCHEDULED;
+    }
+
+    public boolean isLiveAt(LocalDateTime now) {
+        return statusAt(now) == RoomStatus.LIVE;
+    }
+
+    public boolean isJoinableAt(LocalDateTime now) {
+        return !now.isBefore(enterableAt()) && now.isBefore(endedAt);
+    }
+
+    public LocalDateTime enterableAt() {
+        return startAt.minus(ENTRY_OPEN_BEFORE_START);
+    }
+
+    // now < startAt → SCHEDULED
+    // startAt <= now < endedAt → LIVE
+    // endedAt <= now → ENDED
+    public RoomStatus statusAt(LocalDateTime now) {
+        if (!now.isBefore(endedAt)) { return RoomStatus.ENDED; }
+        if (!now.isBefore(startAt)) { return RoomStatus.LIVE; }
+        return RoomStatus.SCHEDULED;
+    }
+
+    public int currentPositionSecondsAt(LocalDateTime now) {
+        RoomStatus current = statusAt(now);
+        if (current != RoomStatus.LIVE) {
+            throw new IllegalStateException("LIVE인 방만 재생 위치를 계산할 수 있습니다. 현재: " + current);
+        }
+        return Math.toIntExact(Duration.between(startAt, now).getSeconds());
     }
 
 }

@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("투표 생성 통합 테스트")
 class PollCreateIntegrationTest {
 
-    private static final String CREATE_POL_URL = "/api/v1/watching-rooms/{roomId}/polls";
+    private static final String CREATE_POLL_URL = "/api/v1/watching-rooms/{roomId}/polls";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenProvider jwtTokenProvider;
@@ -78,7 +78,7 @@ class PollCreateIntegrationTest {
         String accessToken = jwtTokenProvider.createAccessToken(host.getId());
 
         // when
-        mockMvc.perform(post(CREATE_POL_URL, room.getId())
+        mockMvc.perform(post(CREATE_POLL_URL, room.getId())
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody("원영", "유진", "레이")))
@@ -106,7 +106,7 @@ class PollCreateIntegrationTest {
     @Test
     @DisplayName("토큰 없이 요청하면 401을 반환하고 투표를 저장하지 않는다")
     void failWithoutToken() throws Exception {
-        mockMvc.perform(post(CREATE_POL_URL, room.getId())
+        mockMvc.perform(post(CREATE_POLL_URL, room.getId())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody("원영", "유진")))
                 .andExpect(status().isUnauthorized())
@@ -123,7 +123,7 @@ class PollCreateIntegrationTest {
                 Member.createLocalMember("otherMember", "{bcrypt}encoded-password", "other@example.com"));
         String accessToken = jwtTokenProvider.createAccessToken(otherMember.getId());
 
-        mockMvc.perform(post(CREATE_POL_URL, room.getId())
+        mockMvc.perform(post(CREATE_POLL_URL, room.getId())
                         .header(HttpHeaders.AUTHORIZATION, bearerToken(otherMember))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody("원영", "유진")))
@@ -142,7 +142,7 @@ class PollCreateIntegrationTest {
         watchingRoomRepository.save(room);
 
         // when & then
-        mockMvc.perform(post(CREATE_POL_URL, room.getId())
+        mockMvc.perform(post(CREATE_POLL_URL, room.getId())
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(host))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody("원영", "유진")))
@@ -156,7 +156,7 @@ class PollCreateIntegrationTest {
     @Test
     @DisplayName("공백을 제거한 선택지가 중복되면 400을 반환하고 투표를 저장하지 않는다")
     void failWhenDuplicateOption() throws Exception {
-        mockMvc.perform(post(CREATE_POL_URL, room.getId())
+        mockMvc.perform(post(CREATE_POLL_URL, room.getId())
                     .header(HttpHeaders.AUTHORIZATION, bearerToken(host))
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(requestBody("원영", "원영 ")))
