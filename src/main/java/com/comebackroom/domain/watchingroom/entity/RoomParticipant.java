@@ -14,6 +14,10 @@ import lombok.NoArgsConstructor;
         uniqueConstraints = @UniqueConstraint(
                 name = "uk_room_participants_room_member",
                 columnNames = {"room_id", "member_id"}
+        ),
+        indexes = @Index(
+                name = "idx_room_participants_member_id",
+                columnList = "member_id"
         )
 )
 @Getter

@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,7 +59,7 @@ public class WatchingRoomTagServiceTest {
     @DisplayName("기존 태그는 재사용하고, 입력한 모양으로 저장해 입력 순서대로 돌려준다")
     void attachExistingAndNewTags_reusesTagAndKeepsInputShape() {
         // given
-        WatchingRoom room = givenRoom();
+        WatchingRoom room = givenRoom("host");
         Tag existing = tagRepository.save(Tag.builder().name("뉴진스").build());
 
         // when
@@ -91,7 +92,7 @@ public class WatchingRoomTagServiceTest {
 
         // when & then
         assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
-            watchingRoomTagService.attach(givenRoom(), List.of("에스파"));
+            watchingRoomTagService.attach(givenRoom("host"), List.of("에스파"));
             assertThat(tagRepository.count()).isEqualTo(1);
             assertThat(watchingRoomTagRepository.count()).isEqualTo(1);
             throw new IllegalStateException("방 생성 실패");
@@ -101,10 +102,40 @@ public class WatchingRoomTagServiceTest {
         assertThat(tagRepository.count()).isZero();
     }
 
+    @Test
+    @DisplayName("여러 방의 태그 표시 이름을 방별로 저장한 순서대로 묶고, 태그가 없는 방은 포함하지 않는다")
+    void roomsWithAndWithoutTags_groupsDisplayNamesByRoomInSavedOrder() {
+        // given
+        WatchingRoom aespaRoom = givenRoom("userA");
+        WatchingRoom iveRoom = givenRoom("userB");
+        WatchingRoom noTagRoom = givenRoom("userC");
+        watchingRoomTagService.attach(aespaRoom, List.of("에스파", "뉴  진스"));
+        watchingRoomTagService.attach(iveRoom, List.of("IVE"));
+
+        // when
+        Map<Long, List<String>> result = watchingRoomTagService.getDisplayNamesByRoomIds(
+                List.of(aespaRoom.getId(), iveRoom.getId(), noTagRoom.getId()));
+
+        // then
+        assertThat(result).containsOnlyKeys(aespaRoom.getId(), iveRoom.getId());
+        assertThat(result.get(aespaRoom.getId())).containsExactly("에스파", "뉴 진스");
+        assertThat(result.get(iveRoom.getId())).containsExactly("IVE");
+    }
+
+    @Test
+    @DisplayName("방 id가 비어 있으면 빈 맵을 돌려준다")
+    void emptyRoomIds_returnsEmptyMap() {
+        // when
+        Map<Long, List<String>> result = watchingRoomTagService.getDisplayNamesByRoomIds(List.of());
+
+        // then
+        assertThat(result).isEmpty();
+    }
+
     // === given ===
-    private WatchingRoom givenRoom() {
+    private WatchingRoom givenRoom(String hostLoginId) {
         Member host = memberRepository.save(
-                Member.createLocalMember("host", "encoded-password", "host@example.com"));
+                Member.createLocalMember(hostLoginId, "encoded-password", hostLoginId + "@example.com"));
         return watchingRoomRepository.save(WatchingRoom.builder()
                 .host(host)
                 .title("title")
