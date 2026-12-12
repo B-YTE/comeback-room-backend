@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 @RequiredArgsConstructor
 public enum AuthErrorCode implements ErrorCode {
 
+    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 이메일로 가입된 계정을 찾을 수 없습니다."),
     DUPLICATE_MEMBER(HttpStatus.CONFLICT, "이미 사용 중인 회원 정보입니다."),
     INVALID_CREDENTIALS(
             HttpStatus.UNAUTHORIZED,

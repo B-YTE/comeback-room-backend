@@ -14,6 +14,8 @@ public enum WatchingRoomSuccessCode implements SuccessCode {
     POPULAR_WATCHING_ROOM_LIST_RETRIEVED(HttpStatus.OK, "인기 시청방 목록이 성공적으로 조회되었습니다."),
     WATCHING_ROOM_RETRIEVED(HttpStatus.OK, "시청방이 성공적으로 조회되었습니다."),
     WATCHING_ROOM_PARTICIPANT_LIST_RETRIEVED(HttpStatus.OK, "시청방 참여자 목록이 성공적으로 조회되었습니다."),
+    MY_WATCHING_ROOM_LIST_RETRIEVED(HttpStatus.OK, "내가 만든 시청방 목록이 성공적으로 조회되었습니다."),
+    WATCHING_HISTORY_LIST_RETRIEVED(HttpStatus.OK, "시청 기록이 성공적으로 조회되었습니다."),
 
     WATCHING_ROOM_CREATED(HttpStatus.CREATED, "시청방이 성공적으로 생성되었습니다."),
     WATCHING_ROOM_DELETED(HttpStatus.OK, "시청방이 성공적으로 삭제되었습니다.");
