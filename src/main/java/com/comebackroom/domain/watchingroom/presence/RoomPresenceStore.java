@@ -1,16 +1,14 @@
 package com.comebackroom.domain.watchingroom.presence;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 
 @Component
 @RequiredArgsConstructor
@@ -234,6 +232,30 @@ public class RoomPresenceStore {
         }
 
         redisTemplate.delete(keys);
+    }
+
+    // 여러 방의 현재 인원을 한 번에 읽는다. 반환: roomId -> 인원 (키가 없는 방은 0)
+    public Map<Long, Long> countMembersByRoomIds(List<Long> roomIds) {
+        if (roomIds.isEmpty()) {
+            return Map.of();
+        }
+
+        double cutoff = calculateCutoff();
+
+        List<Object> results = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+            for (Long roomId : roomIds) {
+                byte[] key = redisTemplate.getStringSerializer().serialize(createMembersKey(roomId));
+                connection.zSetCommands().zCount(key, cutoff, Double.POSITIVE_INFINITY);
+            }
+            return null;
+        });
+
+        Map<Long, Long> counts = new HashMap<>();
+        for (int i = 0; i < roomIds.size(); i++) {
+            Object result = results.get(i);
+            counts.put(roomIds.get(i), result instanceof Long count ? count : 0L);
+        }
+        return counts;
     }
 
 

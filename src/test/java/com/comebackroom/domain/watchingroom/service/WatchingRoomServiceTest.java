@@ -5,15 +5,21 @@ import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
 import com.comebackroom.domain.poll.service.PollService;
+import com.comebackroom.domain.tag.dto.NormalizedTag;
 import com.comebackroom.domain.tag.service.TagNormalizer;
+import com.comebackroom.domain.watchingroom.dto.query.WatchingRoomSearchCondition;
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
+import com.comebackroom.domain.watchingroom.dto.request.WatchingRoomListRequest;
 import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailResponse;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.enums.RoomSort;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
+import com.comebackroom.domain.watchingroom.enums.RoomStatusFilter;
+import com.comebackroom.domain.watchingroom.enums.RoomVisibilityFilter;
 import com.comebackroom.domain.watchingroom.event.RoomDeletedEvent;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
@@ -36,11 +42,17 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomListResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomListResponse.WatchingRoomResponse;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -522,6 +534,168 @@ public class WatchingRoomServiceTest {
             given(room.getHost()).willReturn(member);
             given(member.getId()).willReturn(HOST_ID);
             given(profileRepository.findByMemberId(HOST_ID)).willReturn(Optional.of(hostProfile));
+        }
+    }
+
+    @Nested
+    @DisplayName("시청방 목록 조회")
+    class GetRooms {
+
+        private final Member host = memberWithId(HOST_ID);
+
+        @Test
+        @DisplayName("인원순이 아니면 DB 정렬 순서 그대로 담고, 인원은 Redis 값으로 채우며 집계에 없는 방은 0명이다")
+        void notParticipantSort_keepsDbOrderAndFillsCountsFromRedis() {
+            // given
+            WatchingRoom joinableRoom = givenRoom(1L);
+            WatchingRoom farFutureRoom = givenRoom(2L);
+            givenCounts(Map.of(1L, 7L));
+            given(watchingRoomRepository.searchRooms(any(), eq(RoomSort.LATEST), eq(PageRequest.of(0, 10))))
+                    .willReturn(new PageImpl<>(List.of(farFutureRoom, joinableRoom), PageRequest.of(0, 10), 12));
+            given(watchingRoomTagService.getDisplayNamesByRoomIds(List.of(2L, 1L)))
+                    .willReturn(Map.of(1L, List.of("IVE", "컴백")));
+            given(profileRepository.findByMemberIdIn(List.of(HOST_ID)))
+                    .willReturn(List.of(Profile.builder().member(host).nickname(NICKNAME).build()));
+
+            // when
+            WatchingRoomListResponse response = service.getRooms(givenRequest(RoomSort.LATEST, 0, 10));
+
+            // then
+            assertThat(response.rooms()).extracting(WatchingRoomResponse::roomId).containsExactly(2L, 1L);
+            assertThat(response.rooms()).extracting(WatchingRoomResponse::currentParticipants).containsExactly(0, 7);
+            assertThat(response.rooms().get(0).tags()).isEmpty();
+            assertThat(response.rooms().get(1).tags()).containsExactly("IVE", "컴백");
+            assertThat(response.rooms().get(1).host().nickname()).isEqualTo(NICKNAME);
+            assertThat(response.totalElements()).isEqualTo(12);
+            assertThat(response.hasNext()).isTrue();
+            then(watchingRoomRepository).should(never()).findFilteredRoomIds(any());
+        }
+
+        @Test
+        @DisplayName("인원순은 인원이 많은 방부터 보여 주고, 인원이 같거나 집계에 없으면 DB가 준 최근 생성순을 유지한다")
+        void participantSort_ordersByCountDescAndKeepsDbOrderOnTies() {
+            // given
+            givenCounts(Map.of(1L, 1L, 2L, 5L, 3L, 5L));
+            given(watchingRoomRepository.findFilteredRoomIds(any())).willReturn(List.of(1L, 2L, 3L, 4L));
+            given(watchingRoomRepository.findAllById(List.of(2L, 3L, 1L, 4L)))
+                    .willReturn(List.of(givenRoom(4L), givenRoom(1L), givenRoom(3L), givenRoom(2L)));
+
+            // when
+            WatchingRoomListResponse response = service.getRooms(givenRequest(RoomSort.PARTICIPANT, 0, 10));
+
+            // then
+            assertThat(response.rooms()).extracting(WatchingRoomResponse::roomId).containsExactly(2L, 3L, 1L, 4L);
+            assertThat(response.totalElements()).isEqualTo(4);
+            then(watchingRoomRepository).should(never()).searchRooms(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("인원순은 정렬한 뒤 요청한 페이지 위치만큼 건너뛰어 그 방들만 조회한다")
+        void participantSort_skipsByPageOffsetAfterSorting() {
+            // given
+            givenCounts(Map.of(1L, 1L, 2L, 2L, 3L, 3L, 4L, 4L, 5L, 5L));
+            given(watchingRoomRepository.findFilteredRoomIds(any())).willReturn(List.of(1L, 2L, 3L, 4L, 5L));
+            given(watchingRoomRepository.findAllById(List.of(3L, 2L)))
+                    .willReturn(List.of(givenRoom(2L), givenRoom(3L)));
+
+            // when
+            WatchingRoomListResponse response = service.getRooms(givenRequest(RoomSort.PARTICIPANT, 1, 2));
+
+            // then
+            assertThat(response.rooms()).extracting(WatchingRoomResponse::roomId).containsExactly(3L, 2L);
+            assertThat(response.totalElements()).isEqualTo(5);
+            assertThat(response.hasNext()).isTrue();
+            then(watchingRoomRepository).should().findAllById(List.of(3L, 2L));
+        }
+
+        @Test
+        @DisplayName("watchingNow는 입장 가능한 모든 방의 인원을 합한 값이다")
+        void watchingNow_sumsCountsOfAllJoinableRoomsNotOnlyPage() {
+            // given
+            givenCounts(Map.of(1L, 3L, 2L, 4L, 3L, 5L));
+            given(watchingRoomRepository.searchRooms(any(), eq(RoomSort.LATEST), any()))
+                    .willReturn(new PageImpl<>(List.of(givenRoom(1L)), PageRequest.of(0, 1), 3));
+
+            // when
+            WatchingRoomListResponse response = service.getRooms(givenRequest(RoomSort.LATEST, 0, 1));
+
+            // then
+            assertThat(response.rooms()).hasSize(1);
+            assertThat(response.watchingNow()).isEqualTo(12);
+        }
+
+        @Test
+        @DisplayName("인원순에서 범위를 넘은 페이지는 빈 목록이고, 방 조회와 태그, 프로필 조회는 하지 않는다")
+        void participantSortWithOutOfRangePage_returnsEmptyWithoutLoadingRooms() {
+            // given
+            givenCounts(Map.of(1L, 1L));
+            given(watchingRoomRepository.findFilteredRoomIds(any())).willReturn(List.of(1L, 2L, 3L));
+
+            // when
+            WatchingRoomListResponse response = service.getRooms(givenRequest(RoomSort.PARTICIPANT, 1000, 100));
+
+            // then
+            assertThat(response.rooms()).isEmpty();
+            assertThat(response.totalElements()).isEqualTo(3);
+            assertThat(response.hasNext()).isFalse();
+            then(watchingRoomRepository).should(never()).findAllById(any());
+            then(watchingRoomTagService).shouldHaveNoInteractions();
+            then(profileRepository).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("키워드는 태그 검색용으로 정규화해서 상태, 공개 범위와 함께 조회 조건에 담는다")
+        void keyword_isNormalizedAndPassedWithFilters() {
+            // given
+            given(tagNormalizer.normalizeDistinct(List.of("ae spa")))
+                    .willReturn(List.of(new NormalizedTag("AESPA", "ae spa")));
+            given(watchingRoomRepository.searchRooms(any(), eq(RoomSort.START), any()))
+                    .willReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+            WatchingRoomListRequest request = new WatchingRoomListRequest(
+                    RoomSort.START, RoomStatusFilter.LIVE, RoomVisibilityFilter.PRIVATE, " ae spa ", 0, 10);
+
+            // when
+            service.getRooms(request);
+
+            // then
+            then(watchingRoomRepository).should().searchRooms(
+                    eq(new WatchingRoomSearchCondition(
+                            NOW, RoomStatusFilter.LIVE, RoomVisibilityFilter.PRIVATE, "ae spa", "AESPA")),
+                    eq(RoomSort.START), any());
+        }
+
+        // === given ===
+
+        private WatchingRoomListRequest givenRequest(RoomSort sort, int page, int size) {
+            return new WatchingRoomListRequest(sort, null, null, null, page, size);
+        }
+
+        private void givenCounts(Map<Long, Long> countByRoomId) {
+            List<Long> joinableRoomIds = List.copyOf(countByRoomId.keySet());
+            given(watchingRoomRepository.findJoinableRoomIds(NOW)).willReturn(joinableRoomIds);
+            given(presenceStore.countMembersByRoomIds(joinableRoomIds)).willReturn(countByRoomId);
+        }
+
+        private WatchingRoom givenRoom(Long id) {
+            WatchingRoom watchingRoom = WatchingRoom.builder()
+                    .host(host)
+                    .title("IVE 'ATTITUDE' 같이 보는 방")
+                    .videoUrl("https://youtube.com/watch?v=ive-attitude")
+                    .videoTitle("IVE 아이브 'ATTITUDE' 무대 교차편집")
+                    .videoThumbnailUrl("https://img.youtube.com/vi/ive-attitude/hqdefault.jpg")
+                    .videoDurationSeconds(3600)
+                    .maxParticipants(100)
+                    .isPublic(true)
+                    .startAt(NOW.plusHours(1))
+                    .build();
+            ReflectionTestUtils.setField(watchingRoom, "id", id);
+            return watchingRoom;
+        }
+
+        private Member memberWithId(Long id) {
+            Member newMember = Member.createLocalMember("userA", "encoded-password", "userA@test.com");
+            ReflectionTestUtils.setField(newMember, "id", id);
+            return newMember;
         }
     }
 

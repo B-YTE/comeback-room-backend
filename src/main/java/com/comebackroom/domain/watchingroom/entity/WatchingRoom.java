@@ -14,16 +14,22 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "watching_rooms",
-        indexes = @Index(
-                name = "idx_watching_rooms_host_member_id_start_at_id",
-                columnList = "host_member_id, start_at DESC, id DESC"
-        )
+        indexes = {
+                @Index(
+                        name = "idx_watching_rooms_host_member_id_start_at_id",
+                        columnList = "host_member_id, start_at DESC, id DESC"
+                ),
+                @Index(
+                        name = "idx_watching_rooms_ended_at",
+                        columnList = "ended_at"
+                )
+        }
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WatchingRoom extends BaseTimeEntity {
 
-    private static final Duration ENTRY_OPEN_BEFORE_START = Duration.ofMinutes(30);
+    public static final Duration ENTRY_OPEN_BEFORE_START = Duration.ofMinutes(30);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -119,7 +125,7 @@ public class WatchingRoom extends BaseTimeEntity {
     }
 
     public boolean isNotificationSubscribable(LocalDateTime now) {
-        return now.isBefore(startAt.minusMinutes(30));
+        return now.isBefore(enterableAt());
     }
 
     public boolean isDeletableAt(LocalDateTime now) {
