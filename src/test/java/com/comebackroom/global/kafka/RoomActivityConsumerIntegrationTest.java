@@ -31,6 +31,7 @@ import static com.comebackroom.global.config.KafkaTopicConfig.ROOM_ACTIVITY_TOPI
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -86,6 +87,8 @@ public class RoomActivityConsumerIntegrationTest {
     @DisplayName("발행한 메시지는 type에 맞는 처리기까지 전달된다")
     void deliverPublishedMessageToHandler() {
         RoomActivityMessage message = RoomActivityMessage.of(7L, RoomActivityType.CHAT, Map.of("content", "안녕하세요"));
+        // 실제 처리기는 이 payload를 형식 오류로 DLT에 보내므로, 이 테스트에서는 전달 여부만 확인한다
+        willDoNothing().given(chatHandler).handle(any());
 
         producer.send(message);
 
