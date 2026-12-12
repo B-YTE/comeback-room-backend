@@ -1,0 +1,219 @@
+package com.comebackroom.domain.chat.repository;
+
+import com.comebackroom.TestcontainersConfiguration;
+import com.comebackroom.domain.chat.dto.query.ChatRow;
+import com.comebackroom.domain.chat.entity.Chat;
+import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.member.entity.Profile;
+import com.comebackroom.domain.member.repository.MemberRepository;
+import com.comebackroom.domain.member.repository.ProfileRepository;
+import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
+import com.comebackroom.global.config.JpaConfig;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+@Import({TestcontainersConfiguration.class, JpaConfig.class})
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@DisplayName("채팅 목록 조회 쿼리")
+class ChatListQueryTest {
+
+    @Autowired private ChatRepository chatRepository;
+    @Autowired private MemberRepository memberRepository;
+    @Autowired private ProfileRepository profileRepository;
+    @Autowired private WatchingRoomRepository watchingRoomRepository;
+    @Autowired private EntityManager entityManager;
+
+    private Member lion;
+    private Member rabbit;
+    private WatchingRoom room;
+
+    @BeforeEach
+    void setUp() {
+        lion = saveMemberWithProfile("lion123", "사자", "https://cdn.example.com/lion.png");
+        rabbit = saveMemberWithProfile("rabbit123", "토끼", null);
+        room = watchingRoomRepository.save(createRoom(lion));
+    }
+
+    @Test
+    @DisplayName("커서보다 id가 큰 채팅만 id 오름차순으로 조회한다")
+    void findPageAfter_returnsChatsAfterCursorInOrder() {
+        // given
+        Chat first = saveChat(room, lion, "곧 시작한다");
+        Chat second = saveChat(room, rabbit, "두근두근");
+        Chat third = saveChat(room, lion, "와 무대 미쳤다");
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<ChatRow> rows = chatRepository.findPageAfter(
+                room.getId(), first.getId(), PageRequest.of(0, 10));
+
+        // then
+        assertThat(rows).extracting(ChatRow::chatId)
+                .containsExactly(second.getId(), third.getId());
+    }
+
+    @Test
+    @DisplayName("보낸 사람의 닉네임과 프로필 이미지를 함께 조회한다")
+    void findPageAfter_includesSenderProfile() {
+        // given
+        saveChat(room, lion, "곧 시작한다");
+        saveChat(room, rabbit, "두근두근");
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<ChatRow> rows = chatRepository.findPageAfter(
+                room.getId(), 0L, PageRequest.of(0, 10));
+
+        // then
+        assertThat(rows)
+                .extracting(ChatRow::senderId, ChatRow::senderNickname, ChatRow::senderProfileImageUrl)
+                .containsExactly(
+                        tuple(lion.getId(), "사자", "https://cdn.example.com/lion.png"),
+                        tuple(rabbit.getId(), "토끼", null));
+    }
+
+    @Test
+    @DisplayName("프로필이 없는 회원의 채팅도 빠지지 않고 닉네임만 null로 조회된다")
+    void findPageAfter_keepsChatWhenProfileMissing() {
+        // given
+        Member noProfile = memberRepository.save(
+                Member.createLocalMember("ghost123", "{bcrypt}encoded-password", "ghost@example.com"));
+        Chat chat = saveChat(room, noProfile, "프로필이 없어요");
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<ChatRow> rows = chatRepository.findPageAfter(
+                room.getId(), 0L, PageRequest.of(0, 10));
+
+        // then
+        assertThat(rows)
+                .extracting(ChatRow::chatId, ChatRow::senderId, ChatRow::senderNickname)
+                .containsExactly(tuple(chat.getId(), noProfile.getId(), null));
+    }
+
+    @Test
+    @DisplayName("다른 시청방의 채팅은 조회되지 않는다")
+    void findPageAfter_excludesChatsOfOtherRoom() {
+        // given
+        WatchingRoom otherRoom = watchingRoomRepository.save(createRoom(lion));
+        Chat mine1 = saveChat(room, lion, "여기는 내 방");
+        saveChat(otherRoom, rabbit, "여기는 다른 방");
+        Chat mine2 = saveChat(room, rabbit, "또 내 방");
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<ChatRow> rows = chatRepository.findPageAfter(
+                room.getId(), 0L, PageRequest.of(0, 10));
+
+        // then
+        assertThat(rows).extracting(ChatRow::chatId)
+                .containsExactly(mine1.getId(), mine2.getId());
+    }
+
+    @Test
+    @DisplayName("Pageable 크기만큼만 조회한다")
+    void findPageAfter_limitsRowsByPageSize() {
+        // given
+        Chat first = saveChat(room, lion, "하나");
+        Chat second = saveChat(room, rabbit, "둘");
+        saveChat(room, lion, "셋");
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<ChatRow> rows = chatRepository.findPageAfter(
+                room.getId(), 0L, PageRequest.of(0, 2));
+
+        // then
+        assertThat(rows).extracting(ChatRow::chatId)
+                .containsExactly(first.getId(), second.getId());
+    }
+
+    @Test
+    @DisplayName("직전 페이지의 마지막 chatId를 커서로 넘기면 빠지거나 겹치는 채팅 없이 이어진다")
+    void consecutivePages_haveNoGapOrDuplicate() {
+        // given
+        Chat c1 = saveChat(room, lion, "하나");
+        Chat c2 = saveChat(room, rabbit, "둘");
+        Chat c3 = saveChat(room, lion, "셋");
+        entityManager.flush();
+        entityManager.clear();
+
+        // when
+        List<ChatRow> page1 = chatRepository.findPageAfter(
+                room.getId(), 0L, PageRequest.of(0, 2));
+
+        // 두 페이지 사이에 새 채팅이 저장된다 (라이브 중)
+        Chat c4 = saveChat(room, rabbit, "넷");
+        entityManager.flush();
+        entityManager.clear();
+
+        // 첫 페이지의 마지막 chatId를 커서로
+        long cursor = page1.get(page1.size() - 1).chatId();
+        List<ChatRow> page2 = chatRepository.findPageAfter(
+                room.getId(), cursor, PageRequest.of(0, 2));
+
+        // then
+        List<Long> merged = Stream.concat(page1.stream(), page2.stream())
+                .map(ChatRow::chatId)
+                .toList();
+        assertThat(merged).containsExactly(c1.getId(), c2.getId(), c3.getId(), c4.getId());
+    }
+
+    private Member saveMemberWithProfile(String loginId, String nickname, String profileImageUrl) {
+        Member member = memberRepository.save(
+                Member.createLocalMember(loginId, "{bcrypt}encoded-password", loginId + "@example.com"));
+        profileRepository.save(Profile.builder()
+                .member(member)
+                .nickname(nickname)
+                .profileImageUrl(profileImageUrl)
+                .build());
+        return member;
+    }
+
+    private Chat saveChat(WatchingRoom room, Member sender, String content) {
+        return chatRepository.save(Chat.builder()
+                .messageId(UUID.randomUUID().toString())
+                .room(room)
+                .member(sender)
+                .content(content)
+                .videoPositionSeconds(0)
+                .build());
+    }
+
+    private WatchingRoom createRoom(Member host) {
+        return WatchingRoom.builder()
+                .host(host)
+                .title("컴백 같이 보기")
+                .videoUrl("https://www.youtube.com/watch?v=example")
+                .videoTitle("컴백 뮤직비디오")
+                .videoThumbnailUrl("https://img.youtube.com/vi/example/0.jpg")
+                .videoDurationSeconds(240)
+                .maxParticipants(100)
+                .isPublic(true)
+                .privateCode(null)
+                .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
+                .build();
+    }
+}

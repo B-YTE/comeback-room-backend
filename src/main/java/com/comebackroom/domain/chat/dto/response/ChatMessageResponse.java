@@ -1,5 +1,6 @@
 package com.comebackroom.domain.chat.dto.response;
 
+import com.comebackroom.domain.chat.dto.query.ChatRow;
 import com.comebackroom.domain.chat.entity.Chat;
 import com.comebackroom.domain.member.entity.Profile;
 
@@ -33,6 +34,22 @@ public record ChatMessageResponse(
                 chat.getContent(),
                 chat.getVideoPositionSeconds(),
                 chat.getCreatedAt()
+        );
+    }
+
+    public static ChatMessageResponse of(ChatRow row, boolean isHost) {
+        Sender sender = new Sender(
+                row.senderId(),
+                row.senderNickname(),
+                row.senderProfileImageUrl(),
+                isHost
+        );
+        return new ChatMessageResponse(
+                row.chatId(),
+                sender,
+                row.content(),
+                row.videoPositionSeconds(),
+                row.createdAt()
         );
     }
 }
