@@ -25,6 +25,7 @@ import com.comebackroom.domain.reaction.enums.ReactionType;
 import com.comebackroom.domain.reaction.repository.ReactionRepository;
 import com.comebackroom.domain.tag.entity.Tag;
 import com.comebackroom.domain.tag.repository.TagRepository;
+import com.comebackroom.domain.tag.service.TagNormalizer;
 import com.comebackroom.domain.tag.service.TagService;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoomTag;
@@ -69,7 +70,7 @@ import static org.awaitility.Awaitility.await;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NON_TEST)
 @Import({
         TestcontainersConfiguration.class, JpaConfig.class,
-        WatchingRoomService.class, WatchingRoomTagService.class, PollService.class,
+        WatchingRoomService.class, WatchingRoomTagService.class, PollService.class, TagNormalizer.class,
         RoomNotificationService.class, RoomNotificationEventListener.class,
         WatchingRoomDeleteIntegrationTest.FixedClockConfig.class
 })

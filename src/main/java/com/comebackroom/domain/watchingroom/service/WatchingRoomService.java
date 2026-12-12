@@ -4,14 +4,12 @@ import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
 import com.comebackroom.domain.poll.service.PollService;
+import com.comebackroom.domain.tag.dto.NormalizedTag;
+import com.comebackroom.domain.tag.service.TagNormalizer;
 import com.comebackroom.domain.watchingroom.dto.query.RoomWithParticipantCount;
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
-import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
-import com.comebackroom.domain.watchingroom.dto.response.JoinWatchingRoomResponse;
-import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse;
-import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomDetailResponse;
-import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse;
+import com.comebackroom.domain.watchingroom.dto.response.*;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
@@ -29,8 +27,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +40,8 @@ import java.util.*;
 
 import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse.PopularWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse.WatchingRoomParticipantResponse;
+import com.comebackroom.domain.watchingroom.dto.response.MyWatchingRoomListResponse.MyWatchingRoomResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingHistoryListResponse.WatchingHistoryResponse;
 
 @Slf4j
 @Service
@@ -60,6 +62,7 @@ public class WatchingRoomService {
     private final YoutubeVideoResolver videoResolver;
 
     private final PollService pollService;
+    private final TagNormalizer tagNormalizer;
 
     private final WatchingRoomRepository watchingRoomRepository;
     private final RoomParticipantRepository roomParticipantRepository;
@@ -238,6 +241,48 @@ public class WatchingRoomService {
         );
     }
 
+    // 내가 만든 방 목록 조회
+    @Transactional(readOnly = true)
+    public MyWatchingRoomListResponse getMyRooms(
+            Long requesterId, List<String> tags, Integer page, Integer size
+    ) {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        Page<WatchingRoom> myRoomsPage = findMyRoomPage(requesterId, tags, PageRequest.of(page, size));
+        List<WatchingRoom> myRooms = myRoomsPage.getContent();
+
+        Map<Long, List<String>> tagNamesByRoomId = watchingRoomTagService.getDisplayNamesByRoomIds(
+                myRooms.stream().map(WatchingRoom::getId).toList()
+        );
+
+        return MyWatchingRoomListResponse.of(
+                toMyRoomResponses(myRooms, now, tagNamesByRoomId),
+                myRoomsPage.getNumber(), myRoomsPage.getSize(),
+                myRoomsPage.getTotalPages(), myRoomsPage.hasNext()
+        );
+    }
+
+    // 시청 기록 목록 조회
+    @Transactional(readOnly = true)
+    public WatchingHistoryListResponse getMyHistories(
+            Long requesterId, List<String> tags, Integer page, Integer size
+    ) {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        Page<WatchingRoom> myHistoryPage = findMyHistoryPage(requesterId, tags, PageRequest.of(page, size));
+        List<WatchingRoom> myHistories = myHistoryPage.getContent();
+
+        Map<Long, List<String>> tagNamesByRoomId = watchingRoomTagService.getDisplayNamesByRoomIds(
+                myHistories.stream().map(WatchingRoom::getId).toList()
+        );
+
+        return WatchingHistoryListResponse.of(
+                toMyHistoryResponses(myHistories, now, tagNamesByRoomId),
+                myHistoryPage.getNumber(), myHistoryPage.getSize(),
+                myHistoryPage.getTotalPages(), myHistoryPage.hasNext()
+        );
+    }
+
 
     // === Helper method ===
     private WatchingRoom getRoom(Long roomId) {
@@ -286,6 +331,24 @@ public class WatchingRoomService {
         return profileByMemberId;
     }
 
+    private Page<WatchingRoom> findMyRoomPage(Long memberId, List<String> tags, Pageable pageable) {
+        List<String> names = tagNormalizer.normalizeDistinct(tags).stream()
+                .map(NormalizedTag::name).toList();
+        if (names.isEmpty()) {
+            return watchingRoomRepository.findMyRooms(memberId, pageable);
+        }
+        return watchingRoomRepository.findMyRoomsWithAllTags(memberId, names, names.size(), pageable);
+    }
+
+    private Page<WatchingRoom> findMyHistoryPage(Long memberId, List<String> tags, Pageable pageable) {
+        List<String> names = tagNormalizer.normalizeDistinct(tags).stream()
+                .map(NormalizedTag::name).toList();
+        if (names.isEmpty()) {
+            return roomParticipantRepository.findMyHistories(memberId, pageable);
+        }
+        return roomParticipantRepository.findMyHistoriesWithAllTags(memberId, names, names.size(), pageable);
+    }
+
     private List<PopularWatchingRoomResponse> toPopularRoomResponses(
             List<RoomWithParticipantCount> popularRooms, Map<Long, Profile> profileByMemberId
     ) {
@@ -297,6 +360,40 @@ public class WatchingRoomService {
             responses.add(PopularWatchingRoomResponse.of(
                     room, hostProfile, Math.toIntExact(popularRoom.totalParticipants())
             ));
+        }
+        return responses;
+    }
+
+    private List<WatchingRoomParticipantResponse> toParticipantResponses(List<Profile> profiles, Long hostId) {
+        List<WatchingRoomParticipantResponse> responses = new ArrayList<>();
+        for (Profile profile : profiles) {
+            WatchingRoomParticipantResponse response = WatchingRoomParticipantResponse.of(profile, hostId);
+            if (response.isHost()) { responses.addFirst(response); } // 방장은 맨 앞
+            else { responses.add(response); }
+        }
+        return responses;
+    }
+
+    private List<MyWatchingRoomResponse> toMyRoomResponses(
+            List<WatchingRoom> rooms, LocalDateTime now, Map<Long, List<String>> tagNamesByRoomId
+    ) {
+        List<MyWatchingRoomResponse> responses = new ArrayList<>();
+        for (WatchingRoom room : rooms) {
+            responses.add(MyWatchingRoomResponse.of(
+                    room, tagNamesByRoomId.getOrDefault(room.getId(), List.of()), now)
+            );
+        }
+        return responses;
+    }
+
+    private List<WatchingHistoryResponse> toMyHistoryResponses(
+            List<WatchingRoom> rooms, LocalDateTime now, Map<Long, List<String>> tagNamesByRoomId
+    ) {
+        List<WatchingHistoryResponse> responses = new ArrayList<>();
+        for (WatchingRoom room : rooms) {
+            responses.add(WatchingHistoryResponse.of(
+                    room, tagNamesByRoomId.getOrDefault(room.getId(), List.of()), now)
+            );
         }
         return responses;
     }
@@ -316,16 +413,6 @@ public class WatchingRoomService {
             log.warn("시청방 생성 락 대기 실패 memberId={}", hostId);
             throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_CREATE_CONFLICT);
         }
-    }
-
-    private List<WatchingRoomParticipantResponse> toParticipantResponses(List<Profile> profiles, Long hostId) {
-        List<WatchingRoomParticipantResponse> responses = new ArrayList<>();
-        for (Profile profile : profiles) {
-            WatchingRoomParticipantResponse response = WatchingRoomParticipantResponse.of(profile, hostId);
-            if (response.isHost()) { responses.addFirst(response); } // 방장은 맨 앞
-            else { responses.add(response); }
-        }
-        return responses;
     }
 
 }

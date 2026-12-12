@@ -2,6 +2,7 @@ package com.comebackroom.domain.watchingroom.service;
 
 import com.comebackroom.domain.tag.dto.TagWithDisplayName;
 import com.comebackroom.domain.tag.service.TagService;
+import com.comebackroom.domain.watchingroom.dto.query.RoomTagDisplayName;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoomTag;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomTagRepository;
@@ -11,6 +12,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -44,6 +47,17 @@ public class WatchingRoomTagService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void detachAll(Long roomId) {
         watchingRoomTagRepository.deleteAllByRoomId(roomId);
+    }
+
+    public Map<Long, List<String>> getDisplayNamesByRoomIds(List<Long> roomIds) {
+        if (roomIds.isEmpty()) {
+            return Map.of();
+        }
+        return watchingRoomTagRepository.findDisplayNamesByRoomIds(roomIds).stream()
+                .collect(Collectors.groupingBy(
+                        RoomTagDisplayName::roomId,
+                        Collectors.mapping(RoomTagDisplayName::displayName, Collectors.toList())
+                ));
     }
 
 }

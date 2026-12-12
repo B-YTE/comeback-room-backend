@@ -5,6 +5,7 @@ import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
 import com.comebackroom.domain.poll.service.PollService;
+import com.comebackroom.domain.tag.service.TagNormalizer;
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.response.CreateWatchingRoomResponse;
@@ -74,6 +75,7 @@ public class WatchingRoomServiceTest {
     @Mock private WatchingRoomCreator roomCreator;
     @Mock private YoutubeVideoResolver videoResolver;
     @Mock private PollService pollService;
+    @Mock private TagNormalizer tagNormalizer;
     @Mock private ApplicationEventPublisher eventPublisher;
 
     @Mock private WatchingRoomRepository watchingRoomRepository;
@@ -94,7 +96,7 @@ public class WatchingRoomServiceTest {
         Clock clock = Clock.fixed(NOW.atZone(KST).toInstant(), KST);
         service = new WatchingRoomService(
                 clock, presenceStore, ticketStore, watchingRoomTagService,
-                roomCreator, videoResolver, pollService,
+                roomCreator, videoResolver, pollService, tagNormalizer,
                 watchingRoomRepository, roomParticipantRepository,
                 memberRepository, profileRepository, eventPublisher
         );
