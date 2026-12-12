@@ -1,10 +1,7 @@
 package com.comebackroom.domain.watchingroom.presence;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.connection.StringRedisConnection;
 import org.springframework.data.redis.core.RedisCallback;
-import org.springframework.data.redis.core.RedisOperations;
-import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -245,16 +242,12 @@ public class RoomPresenceStore {
 
         double cutoff = calculateCutoff();
 
-        List<Object> results = redisTemplate.executePipelined(new SessionCallback<Object>() {
-            @Override
-            @SuppressWarnings({"unchecked", "rawtypes"})
-            public Object execute(RedisOperations operations) {
-                for (Long roomId : roomIds) {
-                    operations.opsForZSet()
-                            .count(createMembersKey(roomId), cutoff, Double.POSITIVE_INFINITY);
-                }
-                return null;
+        List<Object> results = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+            for (Long roomId : roomIds) {
+                byte[] key = redisTemplate.getStringSerializer().serialize(createMembersKey(roomId));
+                connection.zSetCommands().zCount(key, cutoff, Double.POSITIVE_INFINITY);
             }
+            return null;
         });
 
         Map<Long, Long> counts = new HashMap<>();
