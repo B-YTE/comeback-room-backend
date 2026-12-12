@@ -19,12 +19,14 @@ import com.comebackroom.domain.auth.service.EmailVerificationService;
 import com.comebackroom.domain.auth.service.FindLoginIdService;
 import com.comebackroom.domain.auth.service.SignUpService;
 import com.comebackroom.global.response.ApiResponse;
+import com.comebackroom.global.security.principal.MemberPrincipal;
 import com.comebackroom.global.security.refresh.RefreshTokenCookieProvider;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -88,6 +90,18 @@ public class AuthController {
                 AuthSuccessCode.LOGIN_SUCCESS,
                 new LoginResponse(issuedTokenResult.accessToken())
         );
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @AuthenticationPrincipal MemberPrincipal principal,
+            @CookieValue(
+                    name = "${app.refresh-token.cookie-name}",
+                    required = false
+            ) String refreshToken
+    ) {
+        authService.logout(principal.memberId(), refreshToken);
+        return ApiResponse.success(AuthSuccessCode.LOGOUT_SUCCESS);
     }
 
     @PostMapping("/refresh")
