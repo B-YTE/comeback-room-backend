@@ -7,11 +7,14 @@ import com.comebackroom.domain.poll.service.PollService;
 import com.comebackroom.domain.tag.dto.NormalizedTag;
 import com.comebackroom.domain.tag.service.TagNormalizer;
 import com.comebackroom.domain.watchingroom.dto.query.RoomWithParticipantCount;
+import com.comebackroom.domain.watchingroom.dto.query.WatchingRoomSearchCondition;
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
+import com.comebackroom.domain.watchingroom.dto.request.WatchingRoomListRequest;
 import com.comebackroom.domain.watchingroom.dto.response.*;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.enums.RoomSort;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
 import com.comebackroom.domain.watchingroom.event.RoomDeletedEvent;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
@@ -28,6 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Pageable;
@@ -37,11 +41,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import com.comebackroom.domain.watchingroom.dto.response.PopularWatchingRoomListResponse.PopularWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomParticipantListResponse.WatchingRoomParticipantResponse;
 import com.comebackroom.domain.watchingroom.dto.response.MyWatchingRoomListResponse.MyWatchingRoomResponse;
 import com.comebackroom.domain.watchingroom.dto.response.WatchingHistoryListResponse.WatchingHistoryResponse;
+import com.comebackroom.domain.watchingroom.dto.response.WatchingRoomListResponse.WatchingRoomResponse;
 
 @Slf4j
 @Service
@@ -283,6 +290,51 @@ public class WatchingRoomService {
         );
     }
 
+    // 시청방 목록 조회
+    public WatchingRoomListResponse getRooms(WatchingRoomListRequest request) {
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        // Redis에는 방 목록이 없어 DB에서 입장 가능한 방 id(startAt - 30분 <= now < endedAt)를 먼저 조회한 뒤,
+        // 해당 방들의 접속 인원을 Redis pipeline으로 일괄 조회
+        List<Long> joinableRoomIds = watchingRoomRepository.findJoinableRoomIds(now);
+        Map<Long, Long> countByRoomId = presenceStore.countMembersByRoomIds(joinableRoomIds);
+        long watchingNow = countByRoomId.values().stream().mapToLong(Long::longValue).sum();
+
+        // 정렬에 따라 조회
+        WatchingRoomSearchCondition condition = toSearchCondition(request, now);
+        Pageable pageable = PageRequest.of(request.page(), request.size());
+        Page<WatchingRoom> roomPage = request.sort() == RoomSort.PARTICIPANT
+                ? findRoomsOrderByParticipants(condition, pageable, countByRoomId)
+                : watchingRoomRepository.searchRooms(condition, request.sort(), pageable);
+
+        List<WatchingRoom> rooms = roomPage.getContent();
+        if (rooms.isEmpty()) {
+            return WatchingRoomListResponse.of(
+                    now, roomPage.getTotalElements(), watchingNow, List.of(),
+                    request.page(), request.size(), roomPage.hasNext());
+        }
+
+        // 방별 태그 조회
+        List<Long> roomIds = rooms.stream().map(WatchingRoom::getId).toList();
+        Map<Long, List<String>> tagsByRoomId = watchingRoomTagService.getDisplayNamesByRoomIds(roomIds);
+
+        // 방별 방장 프로필 조회
+        List<Long> hostIds = rooms.stream().map(room -> room.getHost().getId()).distinct().toList();
+        Map<Long, Profile> profileByMemberId = toProfileByMemberId(profileRepository.findByMemberIdIn(hostIds));
+
+        List<WatchingRoomResponse> responses = rooms.stream()
+                .map(room -> WatchingRoomResponse.of(
+                        room, profileByMemberId.get(room.getHost().getId()),
+                        countByRoomId.getOrDefault(room.getId(), 0L),
+                        tagsByRoomId.getOrDefault(room.getId(), List.of()), now
+                        )).toList();
+
+        return WatchingRoomListResponse.of(
+                now, roomPage.getTotalElements(), watchingNow, responses,
+                request.page(), request.size(), roomPage.hasNext()
+        );
+    }
+
 
     // === Helper method ===
     private WatchingRoom getRoom(Long roomId) {
@@ -322,6 +374,34 @@ public class WatchingRoomService {
             log.debug("시청 기록이 동시에 저장되어 넘김 roomId={} memberId={}", room.getId(), memberId);
         }
     }
+
+
+    // SORT - PARTICIPANT : 인원은 Redis에만 있어서 DB가 정렬 불가,
+    // DB는 후보 id를 최신순(createdAt desc, id desc)으로 주고, 자바가 인원 내림차순으로 다시 정렬
+    private Page<WatchingRoom> findRoomsOrderByParticipants(
+            WatchingRoomSearchCondition condition, Pageable pageable, Map<Long, Long> countByRoomId
+    ) {
+        List<Long> roomIds = new ArrayList<>(watchingRoomRepository.findFilteredRoomIds(condition));
+        Comparator<Long> byParticipantsDesc = Comparator
+                .comparingLong((Long roomId) -> countByRoomId.getOrDefault(roomId, 0L))
+                .reversed();
+        roomIds.sort(byParticipantsDesc);
+
+        long total = roomIds.size();
+        long from = pageable.getOffset();
+        if (from >= total) {
+            return new PageImpl<>(List.of(), pageable, total);
+        }
+        int to = (int) Math.min(from + pageable.getPageSize(), total);
+        List<Long> pageRoomIds = roomIds.subList((int) from, to);
+
+        Map<Long, WatchingRoom> roomById = watchingRoomRepository.findAllById(pageRoomIds).stream()
+                .collect(Collectors.toMap(WatchingRoom::getId, Function.identity()));
+        List<WatchingRoom> rooms = pageRoomIds.stream()
+                .map(roomById::get).filter(Objects::nonNull).toList();
+        return new PageImpl<>(rooms, pageable, total);
+    }
+
 
     private Map<Long, Profile> toProfileByMemberId(List<Profile> profiles) {
         Map<Long, Profile> profileByMemberId = new HashMap<>();
@@ -396,6 +476,14 @@ public class WatchingRoomService {
             );
         }
         return responses;
+    }
+
+    private WatchingRoomSearchCondition toSearchCondition(WatchingRoomListRequest request, LocalDateTime now) {
+        String keyword = request.keyword();
+        String normalizedKeyword = keyword == null
+                ? null
+                : tagNormalizer.normalizeDistinct(List.of(keyword)).get(0).name(); // 태그 검색용 정규화
+        return new WatchingRoomSearchCondition(now, request.status(), request.visibility(), keyword, normalizedKeyword);
     }
 
     private void validateStartAt(LocalDateTime startAt, LocalDateTime now) {

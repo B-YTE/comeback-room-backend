@@ -2,6 +2,7 @@ package com.comebackroom.domain.watchingroom.controller;
 
 import com.comebackroom.domain.watchingroom.dto.request.CreateWatchingRoomRequest;
 import com.comebackroom.domain.watchingroom.dto.request.JoinWatchingRoomRequest;
+import com.comebackroom.domain.watchingroom.dto.request.WatchingRoomListRequest;
 import com.comebackroom.domain.watchingroom.dto.response.*;
 import com.comebackroom.domain.watchingroom.response.WatchingRoomSuccessCode;
 import com.comebackroom.domain.watchingroom.service.WatchingRoomService;
@@ -123,7 +124,7 @@ public class WatchingRoomController {
     public ResponseEntity<ApiResponse<MyWatchingRoomListResponse>> getMyRooms(
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestParam(required = false) @Size(max = 10) List<String> tags,
-            @RequestParam(defaultValue = "0") @Min(0) Integer page,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(1000) Integer page,
             @RequestParam(defaultValue = "5") @Min(1) @Max(50) Integer size
     ) {
         MyWatchingRoomListResponse response = roomService.getMyRooms(
@@ -140,7 +141,7 @@ public class WatchingRoomController {
     public ResponseEntity<ApiResponse<WatchingHistoryListResponse>> getMyHistories(
             @AuthenticationPrincipal MemberPrincipal principal,
             @RequestParam(required = false) @Size(max = 10) List<String> tags,
-            @RequestParam(defaultValue = "0") @Min(0) Integer page,
+            @RequestParam(defaultValue = "0") @Min(0) @Max(1000) Integer page,
             @RequestParam(defaultValue = "5") @Min(1) @Max(50) Integer size
     ) {
         WatchingHistoryListResponse response = roomService.getMyHistories(
@@ -149,6 +150,18 @@ public class WatchingRoomController {
 
         return ApiResponse.success(
                 WatchingRoomSuccessCode.WATCHING_HISTORY_LIST_RETRIEVED, response
+        );
+    }
+
+    // 시청방 목록 조회
+    @GetMapping("/watching-rooms")
+    public ResponseEntity<ApiResponse<WatchingRoomListResponse>> getRooms(
+            @ModelAttribute @Valid WatchingRoomListRequest request
+            ) {
+        WatchingRoomListResponse response = roomService.getRooms(request);
+
+        return ApiResponse.success(
+                WatchingRoomSuccessCode.WATCHING_ROOM_LIST_RETRIEVED, response
         );
     }
 

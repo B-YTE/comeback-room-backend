@@ -11,6 +11,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.time.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -399,6 +400,73 @@ public class RoomPresenceStoreTest {
         assertThat(store.countMembers(otherRoomId)).isEqualTo(1L);
     }
 
+    @Test
+    @DisplayName("여러 방의 인원을 한 번에 조회하면 방별 인원이 맞고, 접속자가 없는 방은 0명이다")
+    void countMembersByRoomIds_returnsCountPerRoomAndZeroForEmptyRoom() {
+        // given
+        Long roomA = ROOM_ID_SEQUENCE.incrementAndGet();
+        Long roomB = ROOM_ID_SEQUENCE.incrementAndGet();
+        Long emptyRoom = ROOM_ID_SEQUENCE.incrementAndGet();
+        join(roomA, 1L);
+        join(roomA, 2L);
+        join(roomB, 1L);
+
+        // when
+        Map<Long, Long> counts = store.countMembersByRoomIds(List.of(roomA, roomB, emptyRoom));
+
+        // then
+        assertThat(counts).containsEntry(roomA, 2L)
+                .containsEntry(roomB, 1L)
+                .containsEntry(emptyRoom, 0L)
+                .hasSize(3);
+    }
+
+    @Test
+    @DisplayName("하트비트 없이 접속 유효 시간(LEASE)이 지난 회원은 여러 방 인원 조회에서도 빠진다")
+    void countMembersByRoomIds_excludesMembersPastLease() {
+        // given
+        Long expiredRoom = ROOM_ID_SEQUENCE.incrementAndGet();
+        Long aliveRoom = ROOM_ID_SEQUENCE.incrementAndGet();
+        join(expiredRoom, 1L);
+        clock.advance(RoomPresenceStore.LEASE.plusSeconds(1));
+        join(aliveRoom, 2L);
+
+        // when
+        Map<Long, Long> counts = store.countMembersByRoomIds(List.of(expiredRoom, aliveRoom));
+
+        // then
+        assertThat(counts).containsEntry(expiredRoom, 0L)
+                .containsEntry(aliveRoom, 1L);
+    }
+
+    @Test
+    @DisplayName("방 id 목록이 비어 있으면 빈 결과를 돌려준다")
+    void countMembersByRoomIds_returnsEmptyMapForEmptyList() {
+        // when
+        Map<Long, Long> counts = store.countMembersByRoomIds(List.of());
+
+        // then
+        assertThat(counts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("여러 방 인원 조회 결과는 방 하나씩 조회한 countMembers와 같다")
+    void countMembersByRoomIds_matchesSingleRoomCount() {
+        // given
+        Long roomA = ROOM_ID_SEQUENCE.incrementAndGet();
+        Long roomB = ROOM_ID_SEQUENCE.incrementAndGet();
+        join(roomA, 1L);
+        join(roomB, 1L);
+        join(roomB, 2L);
+
+        // when
+        Map<Long, Long> counts = store.countMembersByRoomIds(List.of(roomA, roomB));
+
+        // then
+        assertThat(counts.get(roomA)).isEqualTo(store.countMembers(roomA));
+        assertThat(counts.get(roomB)).isEqualTo(store.countMembers(roomB));
+    }
+
 
     // === given ===
 
@@ -409,6 +477,11 @@ public class RoomPresenceStoreTest {
 
     private Set<String> keysOf(Long roomId) {
         return new StringRedisTemplate(connectionFactory).keys("presence:room:" + roomId + ":*");
+    }
+
+    private void join(Long roomId, Long memberId) {
+        assertThat(store.reserve(roomId, memberId, MAX_PARTICIPANTS, HOLD)).isTrue();
+        assertThat(store.connect(roomId, memberId, TAB_A)).isEqualTo(ConnectResult.JOINED);
     }
 
     private void runConcurrently(Runnable... tasks) throws Exception {

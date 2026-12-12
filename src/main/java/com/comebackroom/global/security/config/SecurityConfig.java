@@ -131,6 +131,9 @@ public class SecurityConfig {
         requestMatcherList.add(PathPatternRequestMatcher.pathPattern(
                 HttpMethod.GET, "/api/v1/watching-rooms/popular")
         );
+        requestMatcherList.add(PathPatternRequestMatcher.pathPattern(
+                HttpMethod.GET, "/api/v1/watching-rooms")
+        );
 
         for (String endpoint : PUBLIC_AUTH_POST_ENDPOINTS) {
             requestMatcherList.add(PathPatternRequestMatcher.pathPattern(HttpMethod.POST, endpoint));

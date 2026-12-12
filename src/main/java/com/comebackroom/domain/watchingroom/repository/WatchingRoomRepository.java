@@ -11,7 +11,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDateTime;
 import java.util.List;
 
-public interface WatchingRoomRepository extends JpaRepository<WatchingRoom, Long> {
+public interface WatchingRoomRepository extends WatchingRoomRepositoryCustom, JpaRepository<WatchingRoom, Long> {
     @Query("""
         SELECT count(r) FROM WatchingRoom r
         WHERE r.host.id = :hostId
