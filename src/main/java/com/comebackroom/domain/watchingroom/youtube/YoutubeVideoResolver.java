@@ -29,7 +29,7 @@ public class YoutubeVideoResolver {
 
     private static final String PRIVACY_PUBLIC = "public";
     private static final String LIVE_NONE = "none";
-    private static final List<String> THUMBNAIL_PRIORITY = List.of("medium", "high", "default");
+    private static final List<String> THUMBNAIL_PRIORITY = List.of("maxres", "standard", "high", "medium", "default");
 
     private static final Pattern VIDEO_ID_PATTERN = Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final Set<String> YOUTUBE_HOSTS = Set.of("youtube.com", "www.youtube.com", "m.youtube.com");
@@ -95,7 +95,7 @@ public class YoutubeVideoResolver {
         return new VideoInfo(title, thumbnailUrl, durationSeconds);
     }
 
-    // 우선순위(medium -> high -> default)대로 썸네일 주소 사용
+    // 우선순위(maxres -> standard -> high -> medium -> default)대로 있는 첫 썸네일 주소 사용
     private String selectThumbnailUrl(Map<String, Thumbnail> thumbnails) {
         for (String size : THUMBNAIL_PRIORITY) {
             Thumbnail thumbnail = thumbnails.get(size);
