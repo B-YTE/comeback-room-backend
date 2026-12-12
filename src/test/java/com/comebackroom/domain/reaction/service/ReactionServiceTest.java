@@ -33,12 +33,10 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("리액션 송신 서비스")
@@ -64,7 +62,8 @@ class ReactionServiceTest {
         Clock fixedClock = Clock.fixed(fixedInstant, TimeZoneConfig.APPLICATION_ZONE_ID);
         reactionService = new ReactionService(
                 watchingRoomRepository, roomActivityProducer, reactionRateLimiter, fixedClock);
-        given(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID)).willReturn(ReactionRateLimitResult.ALLOWED);
+        lenient().when(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID))
+                .thenReturn(ReactionRateLimitResult.ALLOWED);
     }
 
     @Test
@@ -170,6 +169,49 @@ class ReactionServiceTest {
                 .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED);
 
         verifyNoInteractions(roomActivityProducer);
+    }
+
+    @Test
+    @DisplayName("송신 제한에 처음 걸리면 REACTION_RATE_LIMITED 예외가 발생하고 방을 조회하지 않는다")
+    void failWhenRateLimitedFirstTime() {
+        // given
+        given(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID))
+                .willReturn(ReactionRateLimitResult.REJECTED_WITH_ERROR);
+
+        // when & then
+        assertThatThrownBy(() -> reactionService.send(ROOM_ID, MEMBER_ID, "HEART"))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ReactionErrorCode.REACTION_RATE_LIMITED);
+
+        verifyNoInteractions(watchingRoomRepository, roomActivityProducer);
+    }
+
+    @Test
+    @DisplayName("오류를 이미 알린 1초 안에 다시 제한에 걸리면 예외 없이 조용히 버린다")
+    void dropSilentlyWhenRateLimitedAgain() {
+        // given
+        given(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID))
+                .willReturn(ReactionRateLimitResult.REJECTED_SILENTLY);
+
+        // when & then
+        assertThatCode(() -> reactionService.send(ROOM_ID, MEMBER_ID, "HEART"))
+                .doesNotThrowAnyException();
+
+        verifyNoInteractions(watchingRoomRepository, roomActivityProducer);
+    }
+
+    @Test
+    @DisplayName("종류가 잘못된 요청도 송신 제한을 먼저 거친다")
+    void checkRateLimitBeforeReactionType() {
+        // given: 제한에 걸린 상태에서 잘못된 종류를 보낸다
+        given(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID))
+                .willReturn(ReactionRateLimitResult.REJECTED_SILENTLY);
+
+        // when & then: 종류 검사까지 갔다면 INVALID_REACTION_TYPE 예외가 났을 것이다
+        assertThatCode(() -> reactionService.send(ROOM_ID, MEMBER_ID, "ANGRY"))
+                .doesNotThrowAnyException();
+
+        verify(reactionRateLimiter).tryAcquire(ROOM_ID, MEMBER_ID);
     }
 
     private void givenRoom(LocalDateTime startAt) {
