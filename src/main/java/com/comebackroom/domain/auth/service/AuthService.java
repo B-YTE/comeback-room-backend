@@ -50,8 +50,19 @@ public class AuthService {
     }
 
     @Transactional
+    public void logout(Long memberId, String rawRefreshToken) {
+        RefreshToken refreshToken = getValidRefreshToken(rawRefreshToken, AuthErrorCode.INVALID_TOKEN);
+        if (!refreshToken.getMember().getId().equals(memberId)) {
+            throw new BusinessException(AuthErrorCode.INVALID_TOKEN);
+        }
+
+        refreshTokenRepository.delete(refreshToken);
+        log.info("로그아웃 성공 memberId={}", memberId);
+    }
+
+    @Transactional
     public IssuedTokenResult refresh(String rawRefreshToken) {
-        RefreshToken refreshToken = getValidRefreshToken(rawRefreshToken);
+        RefreshToken refreshToken = getValidRefreshToken(rawRefreshToken, AuthErrorCode.INVALID_REFRESH_TOKEN);
         Member member = refreshToken.getMember();
 
         refreshTokenRepository.delete(refreshToken);
@@ -81,18 +92,18 @@ public class AuthService {
         return member;
     }
 
-    private RefreshToken getValidRefreshToken(String rawRefreshToken) {
+    private RefreshToken getValidRefreshToken(String rawRefreshToken, AuthErrorCode errorCode) {
         if (!StringUtils.hasText(rawRefreshToken)) {
-            throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(errorCode);
         }
 
         String refreshTokenHash = refreshTokenHasher.hashToken(rawRefreshToken);
         RefreshToken refreshToken = refreshTokenRepository
                 .findWithLockByTokenHash(refreshTokenHash)
-                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN));
+                .orElseThrow(() -> new BusinessException(errorCode));
 
         if (!refreshToken.getExpiresAt().isAfter(currentDateTime())) {
-            throw new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN);
+            throw new BusinessException(errorCode);
         }
 
         return refreshToken;
