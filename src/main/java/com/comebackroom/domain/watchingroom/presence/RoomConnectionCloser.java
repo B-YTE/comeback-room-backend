@@ -27,7 +27,7 @@ public class RoomConnectionCloser {
     public RoomConnectionCloser(
             RoomSessionRegistry sessionRegistry,
             RoomPresenceStore presenceStore,
-            @Qualifier("presenceTaskScheduler") TaskScheduler presenceTaskScheduler
+            @Qualifier(PresenceSchedulerConfig.PRESENCE_SCHEDULER) TaskScheduler presenceTaskScheduler
     ) {
         this.sessionRegistry = sessionRegistry;
         this.presenceStore = presenceStore;

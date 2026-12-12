@@ -27,7 +27,7 @@ public class RoomPresenceEventListener {
 
     public RoomPresenceEventListener(
             RoomPresenceStore presenceStore,
-            @Qualifier("presenceTaskScheduler") TaskScheduler presenceTaskScheduler
+            @Qualifier(PresenceSchedulerConfig.PRESENCE_SCHEDULER) TaskScheduler presenceTaskScheduler
             ) {
         this.presenceStore = presenceStore;
         this.presenceTaskScheduler = presenceTaskScheduler;
