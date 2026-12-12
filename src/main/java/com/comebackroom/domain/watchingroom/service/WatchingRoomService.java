@@ -179,6 +179,7 @@ public class WatchingRoomService {
 
         eventPublisher.publishEvent(RoomDeletedEvent.from(room));
 
+        // chats, reactions는 FK ON DELETE CASCADE로 방과 함께 DB가 삭제한다
         watchingRoomRepository.delete(room);
     }
 
