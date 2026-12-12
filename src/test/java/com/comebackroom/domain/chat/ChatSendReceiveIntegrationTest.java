@@ -44,6 +44,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -124,7 +125,7 @@ class ChatSendReceiveIntegrationTest {
         String ticket = watchingRoomService
                 .joinRoom(roomId, host.getId(), new JoinWatchingRoomRequest(null))
                 .ticket();
-        session = connect(ticket);
+        session = connect(issueTicket());
     }
 
     @AfterEach
@@ -227,6 +228,49 @@ class ChatSendReceiveIntegrationTest {
         );
     }
 
+    @Test
+    @DisplayName("같은 회원이 탭 두 개로 연결해 있어도 오류는 보낸 탭에만 전달된다")
+    void errorIsSentOnlyToSenderTab() throws Exception {
+        // given: 같은 회원이 두 번째 탭으로 같은 방에 연결한다
+        StompSession otherTab = connect(issueTicket());
+        BlockingQueue<JsonNode> senderErrors = subscribe(session, ERROR_DESTINATION);
+        BlockingQueue<JsonNode> otherTabErrors = subscribe(otherTab, ERROR_DESTINATION);
+
+        try {
+            // when: 첫 번째 탭에서 공백 채팅을 보낸다
+            session.send("/pub/watching-rooms/" + roomId + "/chats", new SendChatRequest("   "));
+
+            // then
+            assertThat(senderErrors.poll(TIMEOUT_SECONDS, TimeUnit.SECONDS))
+                    .as("보낸 탭에는 오류가 도착해야 한다").isNotNull();
+            assertThat(otherTabErrors.poll(2, TimeUnit.SECONDS))
+                    .as("다른 탭에는 오류가 가지 않아야 한다").isNull();
+        } finally {
+            otherTab.disconnect();
+        }
+    }
+
+    @Test
+    @DisplayName("본문을 요청 객체로 바꿀 수 없으면 INVALID_INPUT_VALUE를 받는다")
+    void unreadablePayloadSendsInvalidInputValue() throws Exception {
+        // given
+        BlockingQueue<JsonNode> errors = subscribe(ERROR_DESTINATION);
+        String destination = "/pub/watching-rooms/" + roomId + "/chats";
+
+        // when: content 자리에 문자열 대신 객체를 보내 SendChatRequest로 바꿀 수 없게 한다
+        session.send(destination, Map.of("content", Map.of("text", "안녕")));
+
+        // then
+        JsonNode error = errors.poll(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertThat(error).as("개인 오류 큐로 오류가 도착해야 한다").isNotNull();
+
+        assertAll(
+                () -> assertThat(error.get("code").asString()).isEqualTo("INVALID_INPUT_VALUE"),
+                () -> assertThat(error.get("destination").asString()).isEqualTo(destination),
+                () -> assertThat(session.isConnected()).isTrue()
+        );
+    }
+
     private StompSession connect(String ticket) throws Exception {
         StompHeaders connectHeaders = new StompHeaders();
         connectHeaders.add("ticket", ticket);
@@ -239,10 +283,22 @@ class ChatSendReceiveIntegrationTest {
         ).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
-    // 구독하고, 받은 메시지를 큐에 쌓는다. 서버에 구독이 등록될 때까지 기다린 뒤 돌려준다
+    // 참가 API로 좌석 예약 + ticket 발급. 같은 회원이 다시 호출하면 새 탭용 ticket이 나온다
+    private String issueTicket() {
+        return watchingRoomService
+                .joinRoom(roomId, host.getId(), new JoinWatchingRoomRequest(null))
+                .ticket();
+    }
+
     private BlockingQueue<JsonNode> subscribe(String destination) {
+        return subscribe(session, destination);
+    }
+
+    // 구독하고, 서버에 이 구독이 등록될 때까지(같은 주소의 구독 수가 늘어날 때까지) 기다린 뒤 큐를 돌려준다
+    private BlockingQueue<JsonNode> subscribe(StompSession target, String destination) {
+        int before = subscriptionCount(destination);
         BlockingQueue<JsonNode> queue = new LinkedBlockingQueue<>();
-        session.subscribe(destination, new StompFrameHandler() {
+        target.subscribe(destination, new StompFrameHandler() {
             @Override
             public Type getPayloadType(StompHeaders headers) {
                 return JsonNode.class;
@@ -253,15 +309,14 @@ class ChatSendReceiveIntegrationTest {
                 queue.add((JsonNode) payload);
             }
         });
-        awaitSubscribed(destination);
+        await().atMost(Duration.ofSeconds(TIMEOUT_SECONDS))
+                .until(() -> subscriptionCount(destination) > before);
         return queue;
     }
 
-    // SUBSCRIBE와 SEND는 서버에서 다른 스레드로 처리될 수 있어서, 구독이 등록된 것을 확인한 뒤 SEND한다
-    private void awaitSubscribed(String destination) {
-        await().atMost(Duration.ofSeconds(TIMEOUT_SECONDS)).until(() ->
-                !simpUserRegistry.findSubscriptions(
-                        subscription -> destination.equals(subscription.getDestination())).isEmpty());
+    private int subscriptionCount(String destination) {
+        return simpUserRegistry.findSubscriptions(
+                subscription -> destination.equals(subscription.getDestination())).size();
     }
 
     private WatchingRoom createRoom(Member host, LocalDateTime startAt) {
