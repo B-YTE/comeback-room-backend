@@ -8,6 +8,7 @@ import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.CaseBuilder;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -22,11 +23,14 @@ import static com.comebackroom.domain.watchingroom.entity.QWatchingRoom.watching
 import static com.comebackroom.domain.watchingroom.entity.QWatchingRoomTag.watchingRoomTag;
 
 
-@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class WatchingRoomRepositoryCustomImpl implements WatchingRoomRepositoryCustom{
 
     private final JPAQueryFactory queryFactory;
+
+    public WatchingRoomRepositoryCustomImpl(EntityManager entityManager) {
+        this.queryFactory = new JPAQueryFactory(entityManager);
+    }
 
 
     @Override
