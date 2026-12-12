@@ -18,8 +18,6 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
-import java.util.Map;
-import java.util.Objects;
 
 @ConditionalOnProperty(name = "app.kafka.enabled", havingValue = "true")
 @Slf4j
@@ -41,8 +39,8 @@ public class ReactionService {
         int videoPositionSeconds = room.currentPositionSecondsAt(now);
 
         ReactionActivityPayload payload = new ReactionActivityPayload(memberId, reactionType, videoPositionSeconds);
-        RoomActivityMessage.of(
-                roomId, RoomActivityType.REACTION, payload.toMap());
+        roomActivityProducer.send(
+                RoomActivityMessage.of(roomId, RoomActivityType.REACTION, payload.toMap()));
         log.debug("리액션 발행 roomId={}, memberId={}, type={}", roomId, memberId, reactionType);
     }
 
