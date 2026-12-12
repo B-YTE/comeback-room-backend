@@ -97,6 +97,11 @@ public class RoomSessionRegistry {
         return closed;
     }
 
+    // 받은 쪽의 순회 중 다른 스레드가 맵을 변경할 가능성 존재 -> 복사본 제공
+    public Set<Long> roomIds() {
+        return Set.copyOf(sessionIdsByRoomId.keySet());
+    }
+
 
     private Long roomIdOf(WebSocketSession session) {
         Object value = session.getAttributes().get(StompAuthChannelInterceptor.ROOM_ID_ATTRIBUTE);
