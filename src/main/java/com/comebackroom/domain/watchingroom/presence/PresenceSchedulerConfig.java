@@ -13,7 +13,7 @@ public class PresenceSchedulerConfig {
     public static final String PARTICIPANT_COUNT_SCHEDULER = "participantCountTaskScheduler";
 
     private static final int PRESENCE_POOL_SIZE = 2;
-    private static final int PARTICIPANT_COUNT_POLL_SIZE = 1;
+    private static final int PARTICIPANT_COUNT_POOL_SIZE = 1;
 
     // 끊김 유예, 방 연결 정리
     @Bean(name = PRESENCE_SCHEDULER)
@@ -29,7 +29,7 @@ public class PresenceSchedulerConfig {
     @Bean(name = PARTICIPANT_COUNT_SCHEDULER)
     public ThreadPoolTaskScheduler participantCountTaskScheduler(Clock clock) {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(PARTICIPANT_COUNT_POLL_SIZE);
+        scheduler.setPoolSize(PARTICIPANT_COUNT_POOL_SIZE);
         scheduler.setThreadNamePrefix("participant-count-");
         scheduler.setClock(clock);
         return scheduler;
