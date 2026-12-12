@@ -11,6 +11,7 @@ import com.comebackroom.domain.auth.repository.EmailVerificationRepository;
 import com.comebackroom.global.email.EmailMessage;
 import com.comebackroom.global.email.EmailSender;
 import com.comebackroom.global.exception.BusinessException;
+import com.comebackroom.global.exception.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -89,6 +90,20 @@ public class EmailVerificationService {
                 purpose
         );
         return new EmailVerificationTokenResult(verificationToken);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void consumeToken(String normalizedEmail, EmailVerificationPurpose purpose, String token) {
+        EmailVerification verification = emailVerificationRepository
+                .findWithLockByEmailAndPurpose(normalizedEmail, purpose)
+                .orElseThrow(() -> new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE));
+        LocalDateTime consumedAt = currentDateTime();
+        String tokenHash = hasher.hashToken(normalizedEmail, purpose, token);
+        if (!verification.canConsumeToken(consumedAt)
+                || !hasher.matches(verification.getVerificationTokenHash(), tokenHash)) {
+            throw new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE);
+        }
+        verification.consumeToken(consumedAt);
     }
 
     private EmailVerification getVerifiableEmailVerification(

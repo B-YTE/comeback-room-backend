@@ -11,6 +11,8 @@ public record EmailProperties(
         URI resendBaseUrl,
         String resendApiKey,
         String fromAddress,
+        String smtpUsername,
+        String smtpAppPassword,
         Duration connectTimeout,
         Duration readTimeout
 ) {
@@ -27,6 +29,8 @@ public record EmailProperties(
 
         resendApiKey = trimToEmpty(resendApiKey);
         fromAddress = trimToEmpty(fromAddress);
+        smtpUsername = trimToEmpty(smtpUsername);
+        smtpAppPassword = trimToEmpty(smtpAppPassword);
 
         if (deliveryMode == EmailDeliveryMode.RESEND) {
             requireText(resendApiKey, "Resend API Key는 필수입니다.");
@@ -34,6 +38,10 @@ public record EmailProperties(
             if (!"https".equalsIgnoreCase(resendBaseUrl.getScheme())) {
                 throw new IllegalArgumentException("Resend API Base URL은 HTTPS여야 합니다.");
             }
+        }
+        if (deliveryMode == EmailDeliveryMode.SMTP) {
+            requireText(smtpUsername, "SMTP 발신 계정은 필수입니다.");
+            requireText(smtpAppPassword, "SMTP 앱 비밀번호는 필수입니다.");
         }
     }
 
