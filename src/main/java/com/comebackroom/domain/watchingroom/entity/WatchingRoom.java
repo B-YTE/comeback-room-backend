@@ -14,10 +14,16 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "watching_rooms",
-        indexes = @Index(
-                name = "idx_watching_rooms_host_member_id_start_at_id",
-                columnList = "host_member_id, start_at DESC, id DESC"
-        )
+        indexes = {
+                @Index(
+                        name = "idx_watching_rooms_host_member_id_start_at_id",
+                        columnList = "host_member_id, start_at DESC, id DESC"
+                ),
+                @Index(
+                        name = "idx_watching_rooms_ended_at",
+                        columnList = "ended_at"
+                )
+        }
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
