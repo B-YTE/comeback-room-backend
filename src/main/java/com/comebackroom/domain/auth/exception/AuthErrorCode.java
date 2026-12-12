@@ -15,6 +15,7 @@ public enum AuthErrorCode implements ErrorCode {
             HttpStatus.UNAUTHORIZED,
             "아이디 또는 비밀번호가 일치하지 않습니다."
     ),
+    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 인증 정보입니다."),
     INVALID_REFRESH_TOKEN(
             HttpStatus.UNAUTHORIZED,
             "Refresh Token이 만료되었거나 유효하지 않습니다."

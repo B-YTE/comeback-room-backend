@@ -14,6 +14,7 @@ public enum AuthSuccessCode implements SuccessCode {
     LOGIN_ID_AVAILABILITY_FOUND(HttpStatus.OK, "아이디 사용 가능 여부를 조회했습니다."),
     NICKNAME_AVAILABILITY_FOUND(HttpStatus.OK, "닉네임 사용 가능 여부를 조회했습니다."),
     LOGIN_SUCCESS(HttpStatus.OK, "로그인에 성공했습니다."),
+    LOGOUT_SUCCESS(HttpStatus.OK, "로그아웃되었습니다."),
     TOKEN_REFRESH_SUCCESS(HttpStatus.OK, "토큰이 재발급되었습니다."),
     EMAIL_CODE_SENT(HttpStatus.OK, "인증코드가 이메일로 발송되었습니다."),
     EMAIL_VERIFIED(HttpStatus.OK, "이메일 인증이 완료되었습니다.");
