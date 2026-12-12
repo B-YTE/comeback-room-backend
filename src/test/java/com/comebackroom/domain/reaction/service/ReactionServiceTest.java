@@ -4,6 +4,8 @@ import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.reaction.dto.message.ReactionActivityPayload;
 import com.comebackroom.domain.reaction.enums.ReactionType;
 import com.comebackroom.domain.reaction.exception.ReactionErrorCode;
+import com.comebackroom.domain.reaction.ratelimit.ReactionRateLimitResult;
+import com.comebackroom.domain.reaction.ratelimit.ReactionRateLimiter;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
@@ -51,6 +53,8 @@ class ReactionServiceTest {
     private WatchingRoomRepository watchingRoomRepository;
     @Mock
     private RoomActivityProducer roomActivityProducer;
+    @Mock
+    private ReactionRateLimiter reactionRateLimiter;
     private ReactionService reactionService;
 
     @BeforeEach
@@ -58,7 +62,9 @@ class ReactionServiceTest {
         // now를 NOW로 고정한 Clock을 넣어서 재생 위치와 방 상태가 매번 같게 계산되게 한다
         Instant fixedInstant = NOW.atZone(TimeZoneConfig.APPLICATION_ZONE_ID).toInstant();
         Clock fixedClock = Clock.fixed(fixedInstant, TimeZoneConfig.APPLICATION_ZONE_ID);
-        reactionService = new ReactionService(watchingRoomRepository, roomActivityProducer, fixedClock);
+        reactionService = new ReactionService(
+                watchingRoomRepository, roomActivityProducer, reactionRateLimiter, fixedClock);
+        given(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID)).willReturn(ReactionRateLimitResult.ALLOWED);
     }
 
     @Test
