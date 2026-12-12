@@ -1,6 +1,8 @@
 package com.comebackroom.domain.watchingroom.service;
 
 import com.comebackroom.TestcontainersConfiguration;
+import com.comebackroom.domain.chat.entity.Chat;
+import com.comebackroom.domain.chat.repository.ChatRepository;
 import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.notification.entity.Notification;
@@ -18,6 +20,9 @@ import com.comebackroom.domain.poll.repository.PollOptionRepository;
 import com.comebackroom.domain.poll.repository.PollRepository;
 import com.comebackroom.domain.poll.repository.PollVoteRepository;
 import com.comebackroom.domain.poll.service.PollService;
+import com.comebackroom.domain.reaction.entity.Reaction;
+import com.comebackroom.domain.reaction.enums.ReactionType;
+import com.comebackroom.domain.reaction.repository.ReactionRepository;
 import com.comebackroom.domain.tag.entity.Tag;
 import com.comebackroom.domain.tag.repository.TagRepository;
 import com.comebackroom.domain.tag.service.TagService;
@@ -50,6 +55,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -117,6 +123,10 @@ public class WatchingRoomDeleteIntegrationTest {
     @Autowired
     private MemberRepository memberRepository;
     @Autowired
+    private ChatRepository chatRepository;
+    @Autowired
+    private ReactionRepository reactionRepository;
+    @Autowired
     private TransactionTemplate transactionTemplate;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -133,6 +143,8 @@ public class WatchingRoomDeleteIntegrationTest {
     @AfterEach
     void tearDown() {
         executor.close();
+        chatRepository.deleteAll();
+        reactionRepository.deleteAll();
         notificationRepository.deleteAll();
         notificationSubscriptionRepository.deleteAll();
         pollVoteRepository.deleteAll();
@@ -216,6 +228,26 @@ public class WatchingRoomDeleteIntegrationTest {
         assertThat(watchingRoomRepository.existsById(room.getId())).isFalse();
     }
 
+    @Test
+    @DisplayName("대기방에서 오간 채팅과 리액션이 있어도 시작 전 방을 삭제하면 그 방의 채팅과 리액션까지 함께 지워진다")
+    void deleteScheduledRoom_removesChatsAndReactions() {
+        // given
+        WatchingRoom room = givenRoom();
+        WatchingRoom otherRoom = givenRoom();
+        givenChat(room);
+        givenReaction(room);
+        givenChat(otherRoom);
+        givenReaction(otherRoom);
+
+        // when
+        service.deleteRoom(host.getId(), room.getId());
+
+        // then
+        assertThat(watchingRoomRepository.existsById(room.getId())).isFalse();
+        assertThat(chatRepository.count()).isEqualTo(1);
+        assertThat(reactionRepository.count()).isEqualTo(1);
+    }
+
     // === given ===
 
     private WatchingRoom givenRoom() {
@@ -250,6 +282,26 @@ public class WatchingRoomDeleteIntegrationTest {
                 .room(room)
                 .tag(tag)
                 .displayName("IVE")
+                .build());
+    }
+
+    private void givenChat(WatchingRoom room) {
+        chatRepository.save(Chat.builder()
+                .messageId(UUID.randomUUID().toString())
+                .room(room)
+                .member(host)
+                .content("곧 시작한다!")
+                .videoPositionSeconds(10)
+                .build());
+    }
+
+    private void givenReaction(WatchingRoom room) {
+        reactionRepository.save(Reaction.builder()
+                .messageId(UUID.randomUUID().toString())
+                .room(room)
+                .member(host)
+                .type(ReactionType.HEART)
+                .videoPositionSeconds(0)
                 .build());
     }
 
