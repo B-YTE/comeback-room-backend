@@ -23,7 +23,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WatchingRoom extends BaseTimeEntity {
 
-    private static final Duration ENTRY_OPEN_BEFORE_START = Duration.ofMinutes(30);
+    public static final Duration ENTRY_OPEN_BEFORE_START = Duration.ofMinutes(30);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -119,7 +119,7 @@ public class WatchingRoom extends BaseTimeEntity {
     }
 
     public boolean isNotificationSubscribable(LocalDateTime now) {
-        return now.isBefore(startAt.minusMinutes(30));
+        return now.isBefore(enterableAt());
     }
 
     public boolean isDeletableAt(LocalDateTime now) {
