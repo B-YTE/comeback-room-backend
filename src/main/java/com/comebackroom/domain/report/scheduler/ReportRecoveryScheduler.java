@@ -51,7 +51,7 @@ public class ReportRecoveryScheduler {
                         RoomActivityMessage.of(roomId, RoomActivityType.ROOM_CLOSED, Map.of()));
                 log.info("리포트 복구: ROOM_CLOSED 재발행 요청 roomId={}", roomId);
             } catch (RuntimeException e) {
-                log.error("리포트 복구 발행 실패, 다음 주기에 다시 시도 roomId={}", roomId);
+                log.error("리포트 복구 발행 실패, 다음 주기에 다시 시도 roomId={}", roomId, e);
                 return;
             }
         }
