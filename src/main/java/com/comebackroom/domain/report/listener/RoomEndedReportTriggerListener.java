@@ -30,7 +30,7 @@ public class RoomEndedReportTriggerListener {
                     RoomActivityMessage.of(roomId, RoomActivityType.ROOM_CLOSED, Map.of()));
             log.info("ROOM_CLOSED 발행 요청 roomId={}", roomId);
         } catch (RuntimeException e) {
-            // 종료는 이미 커밋됐으므로 되돌리지 않는다. 복구 작업이 생기기 전까지 이 방의 리포트는 만들어지지 않는다
+            // 종료는 이미 커밋됐으므로 되돌리지 않는다. ReportRecoveryScheduler가 종료 5분 뒤부터 다시 발행한다
             log.error("ROOM_CLOSED 발행 실패, 리포트가 생성되지 않는다. roomId={}", roomId, e);
         }
     }
