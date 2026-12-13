@@ -8,6 +8,7 @@ import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.member.entity.Profile;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
+import com.comebackroom.domain.member.validation.NicknameValidator;
 import com.comebackroom.global.exception.BusinessException;
 import com.comebackroom.global.exception.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -26,12 +27,11 @@ import java.util.regex.Pattern;
 public class SignUpService {
 
     private static final Pattern LOGIN_ID_PATTERN = Pattern.compile("[a-z0-9_]{4,20}");
-    private static final Pattern NICKNAME_PATTERN = Pattern.compile("[가-힣a-zA-Z0-9]{2,10}");
     private static final Pattern ENGLISH_LETTER = Pattern.compile("[a-zA-Z]");
     private static final Pattern DIGIT = Pattern.compile("[0-9]");
     private static final int BCRYPT_MAX_PASSWORD_BYTES = 72;
     private static final Set<String> MEMBER_UNIQUE_CONSTRAINTS = Set.of(
-            "uk_members_login_id", "uk_members_email", "uk_profiles_nickname"
+            "uk_members_login_id", "uk_members_email", Profile.NICKNAME_UNIQUE_CONSTRAINT
     );
 
     private final MemberRepository memberRepository;
@@ -49,7 +49,7 @@ public class SignUpService {
 
     @Transactional(readOnly = true)
     public boolean isNicknameAvailable(String nickname) {
-        if (!matches(NICKNAME_PATTERN, nickname)) {
+        if (!NicknameValidator.isValid(nickname)) {
             throw new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE);
         }
         return !profileRepository.existsByNickname(nickname);
@@ -91,7 +91,7 @@ public class SignUpService {
     private static void validateSignUp(SignUpRequest request) {
         String password = request.password();
         if (!matches(LOGIN_ID_PATTERN, request.loginId())
-                || !matches(NICKNAME_PATTERN, request.nickname())
+                || !NicknameValidator.isValid(request.nickname())
                 || password.codePointCount(0, password.length()) < 8
                 || password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES
                 || !ENGLISH_LETTER.matcher(password).find()
