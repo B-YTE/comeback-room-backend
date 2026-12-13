@@ -43,6 +43,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -121,7 +122,8 @@ class PasswordResetIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        now = Instant.now();
+        // 만료 경계에서 PostgreSQL의 TIMESTAMP 정밀도에 맞춰 비교한다.
+        now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         given(clock.instant()).willReturn(now);
         given(codeGenerator.generateCode()).willReturn(CODE);
         member = memberRepository.save(Member.createLocalMember(LOGIN_ID, passwordEncoder.encode(OLD_PASSWORD), EMAIL));
