@@ -178,8 +178,12 @@ public class WatchingRoomService {
     // 시청방 삭제
     @Transactional
     public void deleteRoom(Long requesterId, Long roomId) {
+        // 방 잠금으로 시작 전환과의 동시 실행을 방지
+        WatchingRoom room = watchingRoomRepository.findWithLockById(roomId)
+                .orElseThrow(() -> new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_NOT_FOUND));
+
+        // 잠금 획득 후 현재 시각을 조회해 대기 중 발생한 시간 변경을 반영한다
         LocalDateTime now = LocalDateTime.now(clock);
-        WatchingRoom room = getRoom(roomId);
 
         validateDeletable(requesterId, room, now);
 

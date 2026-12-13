@@ -22,6 +22,8 @@ import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -183,6 +185,55 @@ public class RoomParticipantRepositoryTest {
         // then
         assertThat(result.getContent()).isEmpty();
     }
+    @Test
+    @DisplayName("시작 시점 기록 일괄 저장은 회원들을 모두 저장하고 저장한 수를 돌려준다")
+    void insertIgnoringExisting_savesAllMembers() {
+        // given
+        WatchingRoom room = givenRoom(NOW.plusHours(1), true);
+        Set<Long> memberIds = fans.stream().map(Member::getId).collect(Collectors.toSet());
+
+        // when
+        int inserted = roomParticipantRepository.insertIgnoringExisting(room.getId(), memberIds, NOW);
+
+        // then
+        assertThat(inserted).isEqualTo(fans.size());
+        assertThat(roomParticipantRepository.countByRoomId(room.getId())).isEqualTo(fans.size());
+    }
+
+    @Test
+    @DisplayName("이미 기록된 회원은 건너뛰고 새로 저장한 수만 돌려준다")
+    void insertIgnoringExisting_skipsAlreadyRecordedMember() {
+        // given
+        WatchingRoom room = givenRoom(NOW.plusHours(1), true);
+        Member alreadyRecorded = fans.get(0);
+        Member newMember = fans.get(1);
+        givenParticipation(alreadyRecorded, room);
+
+        // when
+        int inserted = roomParticipantRepository.insertIgnoringExisting(
+                room.getId(), Set.of(alreadyRecorded.getId(), newMember.getId()), NOW);
+
+        // then
+        assertThat(inserted).isEqualTo(1);
+        assertThat(roomParticipantRepository.countByRoomId(room.getId())).isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("같은 회원들로 두 번 저장해도 예외 없이 두 번째는 아무것도 저장하지 않는다")
+    void insertIgnoringExisting_isIdempotent() {
+        // given
+        WatchingRoom room = givenRoom(NOW.plusHours(1), true);
+        Set<Long> memberIds = fans.stream().map(Member::getId).collect(Collectors.toSet());
+        roomParticipantRepository.insertIgnoringExisting(room.getId(), memberIds, NOW);
+
+        // when
+        int insertedAgain = roomParticipantRepository.insertIgnoringExisting(room.getId(), memberIds, NOW);
+
+        // then
+        assertThat(insertedAgain).isZero();
+        assertThat(roomParticipantRepository.countByRoomId(room.getId())).isEqualTo(fans.size());
+    }
+
 
     // === given ===
 

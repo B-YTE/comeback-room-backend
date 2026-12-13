@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
@@ -109,6 +110,24 @@ public class RoomPresenceStore {
             return 1
             """, Long.class);
 
+    // 시작 대상 회원 조회 스크립트
+    // 방이 시작되는 순간 시청 기록을 남기는 회원 = 접속 중인 회원 + 유효한 예약을 가진 회원
+    // KEYS[1]: 방의 회원 ZSET / KEYS[2]: 방의 예약 ZSET
+    // ARGV: [1]=지금(ms) [2]=기준시각 (지금 - LEASE)
+    @SuppressWarnings("rawtypes")
+    private static final RedisScript<List> START_TARGETS_SCRIPT = RedisScript.of("""
+            -- 접속 중: 마지막 확인 시각이 기준 시각 이상
+            local targets = redis.call('ZRANGEBYSCORE', KEYS[1], ARGV[2], '+inf')
+            -- 유효한 예약: 만료 시각이 지금보다 큼
+            local reserved = redis.call('ZRANGEBYSCORE', KEYS[2], '(' .. ARGV[1], '+inf')
+            for _, memberId in ipairs(reserved) do
+                table.insert(targets, memberId)
+            end
+            return targets
+            """, List.class);
+
+
+
     private final StringRedisTemplate redisTemplate;
     private final Clock clock;
 
@@ -184,6 +203,26 @@ public class RoomPresenceStore {
                 .rangeByScore(createMembersKey(roomId), calculateCutoff(), Double.POSITIVE_INFINITY);
         if (memberIds == null) return List.of();
         return memberIds.stream().map(Long::valueOf).toList();
+    }
+
+    // 시작 대상 회원 id 목록 - 방이 시작되는 순간 시청 기록을 남길 회원 (접속 중 + 유효한 예약)
+    public Set<Long> findStartTargetMemberIds(Long roomId) {
+        long now = clock.millis();
+
+        @SuppressWarnings("unchecked")
+        List<String> result = redisTemplate.execute(
+                START_TARGETS_SCRIPT,
+                List.of(createMembersKey(roomId), createReservedKey(roomId)), // KEYS[1]: 방의 회원 ZSET, KEYS[2]: 방의 예약 ZSET
+                String.valueOf(now),                       // ARGV[1]: 지금(ms)
+                String.valueOf(now - LEASE.toMillis())  // ARGV[2]: 기준시각 (지금 - LEASE)
+        );
+        if (result == null) {
+            throw new IllegalStateException("시작 대상 조회 스크립트가 결과를 반환하지 않았습니다. roomId=" + roomId);
+        }
+
+        return result.stream()
+                .map(Long::valueOf)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     // 방에 접속 중인지 확인 - 마지막 확인이 LEASE 안이면 true
