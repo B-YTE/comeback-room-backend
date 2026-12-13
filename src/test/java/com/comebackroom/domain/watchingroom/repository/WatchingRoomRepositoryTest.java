@@ -7,7 +7,10 @@ import com.comebackroom.domain.tag.entity.Tag;
 import com.comebackroom.domain.tag.repository.TagRepository;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoomTag;
+import com.comebackroom.domain.watchingroom.enums.RoomStatus;
 import com.comebackroom.global.config.JpaConfig;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -42,6 +45,9 @@ public class WatchingRoomRepositoryTest {
     private TagRepository tagRepository;
     @Autowired
     private WatchingRoomTagRepository watchingRoomTagRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private Member host;
     private Member otherHost;
@@ -242,6 +248,137 @@ public class WatchingRoomRepositoryTest {
             assertThat(result.getContent()).isEmpty();
         }
     }
+    @Nested
+    @DisplayName("시작 전환")
+    class StartTransition {
+
+        @Test
+        @DisplayName("시작 후보는 시작 처리 전이면서 시각상 방송 중인 방이고, 시작 시각 순으로 나온다")
+        void findStartableRoomIds_returnsScheduledRoomsLiveByTime() {
+            // given
+            WatchingRoom startingNow = givenRoom(host, NOW);
+            WatchingRoom inProgress = givenRoom(host, NOW.minusMinutes(30));
+            givenRoom(host, NOW.plusSeconds(1));
+            givenRoom(host, NOW.minusHours(1));
+            givenRoomWithStatus(NOW.minusMinutes(10), RoomStatus.LIVE);
+
+            // when
+            List<Long> roomIds = watchingRoomRepository.findStartableRoomIds(NOW);
+
+            // then
+            assertThat(roomIds).containsExactly(inProgress.getId(), startingNow.getId());
+        }
+
+        @Test
+        @DisplayName("방을 LIVE로 바꾸면 1을 돌려주고 수정 시각을 남기며, 같은 방을 다시 바꾸면 0을 돌려준다")
+        void markLive_changesOnlyOnce() {
+            // given
+            WatchingRoom room = givenRoom(host, NOW.minusMinutes(1));
+
+            // when
+            int first = watchingRoomRepository.markLive(room.getId(), NOW);
+            int second = watchingRoomRepository.markLive(room.getId(), NOW);
+
+            // then
+            assertThat(first).isEqualTo(1);
+            assertThat(second).isZero();
+            WatchingRoom reloaded = reload(room);
+            assertThat(reloaded.getStatus()).isEqualTo(RoomStatus.LIVE);
+            assertThat(reloaded.getUpdatedAt()).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("이미 끝난 방은 LIVE로 바꾸지 않는다")
+        void markLive_ignoresEndedRoom() {
+            // given
+            WatchingRoom endedRoom = givenRoom(host, NOW.minusHours(2));
+
+            // when
+            int changed = watchingRoomRepository.markLive(endedRoom.getId(), NOW);
+
+            // then
+            assertThat(changed).isZero();
+            assertThat(reload(endedRoom).getStatus()).isEqualTo(RoomStatus.SCHEDULED);
+        }
+    }
+
+    @Nested
+    @DisplayName("종료 전환")
+    class EndTransition {
+
+        @Test
+        @DisplayName("종료 후보는 종료 처리 전이면서 종료 시각이 지난 방이고, 종료 시각 순으로 나온다")
+        void findEndableRoomIds_returnsScheduledOrLiveRoomsPastEnd() {
+            // given
+            WatchingRoom endedLive = givenRoomWithStatus(NOW.minusHours(1), RoomStatus.LIVE);
+            WatchingRoom endedNeverStarted = givenRoom(host, NOW.minusHours(3));
+            givenRoomWithStatus(NOW.minusMinutes(30), RoomStatus.LIVE);
+            givenRoomWithStatus(NOW.minusHours(5), RoomStatus.ENDED);
+
+            // when
+            List<Long> roomIds = watchingRoomRepository.findEndableRoomIds(NOW);
+
+            // then
+            assertThat(roomIds).containsExactly(endedNeverStarted.getId(), endedLive.getId());
+        }
+
+        @Test
+        @DisplayName("LIVE 방을 ENDED로 바꾸면 1을 돌려주고 수정 시각을 남기며, 다시 바꾸면 0을 돌려준다")
+        void markEnded_changesOnlyOnce() {
+            // given
+            WatchingRoom room = givenRoomWithStatus(NOW.minusHours(1), RoomStatus.LIVE);
+
+            // when
+            int first = watchingRoomRepository.markEnded(room.getId(), NOW);
+            int second = watchingRoomRepository.markEnded(room.getId(), NOW);
+
+            // then
+            assertThat(first).isEqualTo(1);
+            assertThat(second).isZero();
+            WatchingRoom reloaded = reload(room);
+            assertThat(reloaded.getStatus()).isEqualTo(RoomStatus.ENDED);
+            assertThat(reloaded.getUpdatedAt()).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("시작 처리를 받지 못하고 끝난 SCHEDULED 방은 바로 ENDED로 바뀐다")
+        void markEnded_endsScheduledRoomDirectly() {
+            // given
+            WatchingRoom neverStarted = givenRoom(host, NOW.minusHours(3));
+
+            // when
+            int changed = watchingRoomRepository.markEnded(neverStarted.getId(), NOW);
+
+            // then
+            assertThat(changed).isEqualTo(1);
+            assertThat(reload(neverStarted).getStatus()).isEqualTo(RoomStatus.ENDED);
+        }
+
+        @Test
+        @DisplayName("아직 방송 중인 방은 ENDED로 바꾸지 않는다")
+        void markEnded_ignoresRoomStillLive() {
+            // given
+            WatchingRoom stillLive = givenRoomWithStatus(NOW.minusMinutes(30), RoomStatus.LIVE);
+
+            // when
+            int changed = watchingRoomRepository.markEnded(stillLive.getId(), NOW);
+
+            // then
+            assertThat(changed).isZero();
+            assertThat(reload(stillLive).getStatus()).isEqualTo(RoomStatus.LIVE);
+        }
+    }
+
+    @Test
+    @DisplayName("락을 걸고 방을 조회할 수 있다")
+    void findWithLockById_returnsRoom() {
+        // given
+        WatchingRoom room = givenRoom(host, NOW.plusDays(1));
+
+        // when & then
+        assertThat(watchingRoomRepository.findWithLockById(room.getId()))
+                .get().extracting(WatchingRoom::getId).isEqualTo(room.getId());
+    }
 
     // === given ===
 
@@ -267,5 +404,24 @@ public class WatchingRoomRepositoryTest {
                     .displayName(tag.getName())
                     .build());
         }
+    }
+
+    // 상태가 이미 바뀐 방 (시작 처리됨, 종료 처리됨)
+    private WatchingRoom givenRoomWithStatus(LocalDateTime startAt, RoomStatus status) {
+        WatchingRoom room = givenRoom(host, startAt);
+        if (status == RoomStatus.LIVE || status == RoomStatus.ENDED) {
+            room.start();
+        }
+        if (status == RoomStatus.ENDED) {
+            room.end();
+        }
+        return watchingRoomRepository.saveAndFlush(room);
+    }
+
+    // JPQL UPDATE는 엔티티를 거치지 않아 영속성 컨텍스트의 엔티티는 이전 값 그대로
+    // 변경된 값을 읽기 위해 비우고 다시 조회
+    private WatchingRoom reload(WatchingRoom room) {
+        entityManager.clear();
+        return watchingRoomRepository.findById(room.getId()).orElseThrow();
     }
 }
