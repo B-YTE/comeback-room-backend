@@ -7,6 +7,9 @@ public enum RoomMessageType {
 
     CHAT_MESSAGE("chats"),
     REACTION_BURST("reactions"),
+
+    ROOM_STARTED("events"),
+    ROOM_ENDED("events"),
     ROOM_DELETED("events"),
     PARTICIPANT_COUNT_CHANGED("events");
 

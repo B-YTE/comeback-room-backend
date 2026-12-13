@@ -29,11 +29,15 @@ import com.comebackroom.domain.tag.service.TagNormalizer;
 import com.comebackroom.domain.tag.service.TagService;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoomTag;
+import com.comebackroom.domain.watchingroom.enums.RoomStatus;
+import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
 import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
+import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomTagRepository;
 import com.comebackroom.domain.watchingroom.youtube.YoutubeVideoResolver;
 import com.comebackroom.global.config.JpaConfig;
+import com.comebackroom.global.exception.BusinessException;
 import com.comebackroom.global.websocket.ticket.WebSocketTicketStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,14 +60,14 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 
 @DataJpaTest
@@ -72,6 +76,7 @@ import static org.awaitility.Awaitility.await;
         TestcontainersConfiguration.class, JpaConfig.class,
         WatchingRoomService.class, WatchingRoomTagService.class, PollService.class, TagNormalizer.class,
         RoomNotificationService.class, RoomNotificationEventListener.class,
+        RoomLifecycleTransitioner.class,
         WatchingRoomDeleteIntegrationTest.FixedClockConfig.class
 })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -131,6 +136,10 @@ public class WatchingRoomDeleteIntegrationTest {
     private TransactionTemplate transactionTemplate;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private RoomLifecycleTransitioner transitioner;
+    @Autowired
+    private RoomParticipantRepository roomParticipantRepository;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private Member host;
@@ -153,6 +162,7 @@ public class WatchingRoomDeleteIntegrationTest {
         pollRepository.deleteAll();
         watchingRoomTagRepository.deleteAll();
         tagRepository.deleteAll();
+        roomParticipantRepository.deleteAll();
         watchingRoomRepository.deleteAll();
         memberRepository.deleteAll();
     }
@@ -249,6 +259,57 @@ public class WatchingRoomDeleteIntegrationTest {
         assertThat(reactionRepository.count()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("시작 처리가 먼저 방을 잡으면 삭제는 기다렸다가 거절되고, 방은 LIVE로 기록과 함께 남는다")
+    void startWinsRace_deleteWaitsAndIsRejected() {
+        // given
+        WatchingRoom room = givenRoomStartingAt(NOW);   // 지금 시작하는 방
+
+        // when
+        Future<Void> deletion = transactionTemplate.execute(status -> {
+            transitioner.start(room.getId(), Set.of(host.getId()), NOW);
+            Future<Void> pending = executor.submit(() -> {
+                service.deleteRoom(host.getId(), room.getId());
+                return null;
+            });
+            awaitRequestBlocked();
+            return pending;
+        });
+
+        // then
+        assertThatThrownBy(() -> deletion.get(5, TimeUnit.SECONDS))
+                .hasCauseInstanceOf(BusinessException.class)
+                .satisfies(e -> assertThat(((BusinessException) e.getCause()).getErrorCode())
+                        .isEqualTo(WatchingRoomErrorCode.WATCHING_ROOM_NOT_DELETABLE));
+        assertThat(watchingRoomRepository.findById(room.getId()))
+                .get().extracting(WatchingRoom::getStatus).isEqualTo(RoomStatus.LIVE);
+        assertThat(roomParticipantRepository.countByRoomId(room.getId())).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("삭제가 먼저 방을 잡으면 시작 처리는 기다렸다가 아무것도 하지 않고, 방은 기록 없이 삭제된다")
+    void deleteWinsRace_startWaitsAndDoesNothing() {
+        // given
+        WatchingRoom room = givenRoomStartingAt(NOW.plusSeconds(1));   // 삭제 시점(NOW)에는 시작 전
+        LocalDateTime schedulerNow = room.getStartAt();                 // 시작 처리는 시작 시각에 들어옴
+
+        // when
+        Future<Boolean> starting = transactionTemplate.execute(status -> {
+            service.deleteRoom(host.getId(), room.getId());
+            Future<Boolean> pending = executor.submit(() ->
+                    transitioner.start(room.getId(), Set.of(host.getId()), schedulerNow));
+            awaitRequestBlocked();
+            return pending;
+        });
+
+        // then
+        assertThatCode(() -> assertThat(starting.get(5, TimeUnit.SECONDS)).isFalse())
+                .doesNotThrowAnyException();
+        assertThat(watchingRoomRepository.existsById(room.getId())).isFalse();
+        assertThat(roomParticipantRepository.count()).isZero();
+    }
+
+
     // === given ===
 
     private WatchingRoom givenRoom() {
@@ -262,6 +323,20 @@ public class WatchingRoomDeleteIntegrationTest {
                 .maxParticipants(100)
                 .isPublic(true)
                 .startAt(NOW.plusDays(1))
+                .build());
+    }
+
+    private WatchingRoom givenRoomStartingAt(LocalDateTime startAt) {
+        return watchingRoomRepository.save(WatchingRoom.builder()
+                .host(host)
+                .title("IVE 'ATTITUDE' 같이 보는 방")
+                .videoUrl("https://youtube.com/watch?v=ive-attitude")
+                .videoTitle("IVE 아이브 'ATTITUDE' 무대 교차편집")
+                .videoThumbnailUrl("https://img.youtube.com/vi/ive-attitude/hqdefault.jpg")
+                .videoDurationSeconds(3600)
+                .maxParticipants(100)
+                .isPublic(true)
+                .startAt(startAt)
                 .build());
     }
 
