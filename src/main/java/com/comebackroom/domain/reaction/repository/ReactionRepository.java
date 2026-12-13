@@ -1,11 +1,16 @@
 package com.comebackroom.domain.reaction.repository;
 
 import com.comebackroom.domain.reaction.entity.Reaction;
+import com.comebackroom.domain.report.dto.query.ReactionSecondCount;
+import com.comebackroom.domain.report.dto.query.ReactionTypeCount;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public interface ReactionRepository extends JpaRepository<Reaction, Long> {
 
@@ -18,4 +23,23 @@ public interface ReactionRepository extends JpaRepository<Reaction, Long> {
         """)
     int insertIfAbsent(String messageId, Long roomId, Long memberId, String reactionType,
                        int videoPositionSeconds, LocalDateTime createdAt);
+
+    // 방의 리액션을 종류별로 센다
+    @Query("""
+        SELECT NEW com.comebackroom.domain.report.dto.query.ReactionTypeCount(r.type, COUNT(r))
+        FROM Reaction r
+        WHERE r.room.id = :roomId
+        GROUP BY r.type
+        """)
+    List<ReactionTypeCount> countByTypeInRoom(@Param("roomId") Long roomId);
+
+    // 방의 리액션을 재생 위치(초)별로 센다
+    @Query("""
+        SELECT NEW com.comebackroom.domain.report.dto.query.ReactionSecondCount(r.videoPositionSeconds, COUNT(r))
+        FROM Reaction r
+        WHERE r.room.id = :roomId
+        GROUP BY r.videoPositionSeconds
+        ORDER BY r.videoPositionSeconds
+        """)
+    List<ReactionSecondCount> countBySecondInRoom(@Param("roomId") Long roomId);
 }
