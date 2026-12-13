@@ -398,7 +398,7 @@ public class WatchingRoomServiceTest {
         @DisplayName("방장이 아니면 거부하고, 아무것도 지우지 않는다")
         void deleteByNonHost_isRejectedWithoutDeleting() {
             // given
-            given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+            given(watchingRoomRepository.findWithLockById(ROOM_ID)).willReturn(Optional.of(room));
             given(room.isHost(MEMBER_ID)).willReturn(false);
 
             // when & then
@@ -412,7 +412,7 @@ public class WatchingRoomServiceTest {
         @DisplayName("진행 중이거나 종료된 방은 삭제할 수 없고, 아무것도 지우지 않는다")
         void deleteNotDeletableRoom_isRejectedWithoutDeleting() {
             // given
-            given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+            given(watchingRoomRepository.findWithLockById(ROOM_ID)).willReturn(Optional.of(room));
             given(room.isHost(MEMBER_ID)).willReturn(true);
             given(room.isDeletableAt(NOW)).willReturn(false);
 
@@ -429,7 +429,7 @@ public class WatchingRoomServiceTest {
             // given
             given(room.getId()).willReturn(ROOM_ID);
             given(room.getTitle()).willReturn(ROOM_TITLE);
-            given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
+            given(watchingRoomRepository.findWithLockById(ROOM_ID)).willReturn(Optional.of(room));
             given(room.isHost(MEMBER_ID)).willReturn(true);
             given(room.isDeletableAt(NOW)).willReturn(true);
 
