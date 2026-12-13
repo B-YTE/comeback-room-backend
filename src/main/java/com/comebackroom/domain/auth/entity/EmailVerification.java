@@ -51,6 +51,9 @@ public class EmailVerification extends BaseTimeEntity {
     @Column(name = "purpose", length = PURPOSE_LENGTH, nullable = false)
     private EmailVerificationPurpose purpose;
 
+    @Column(name = "password_reset_member_id")
+    private Long passwordResetMemberId;
+
     @Column(name = "code_hash", length = HASH_LENGTH, nullable = false)
     private String codeHash;
 
@@ -112,6 +115,13 @@ public class EmailVerification extends BaseTimeEntity {
             LocalDateTime issuedAt
     ) {
         return new EmailVerification(email, purpose, codeHash, codeExpiresAt, issuedAt);
+    }
+
+    public void bindPasswordResetMember(Long memberId) {
+        if (purpose != EmailVerificationPurpose.PASSWORD_RESET || memberId == null) {
+            throw new IllegalArgumentException("비밀번호 재설정에 연결할 회원 정보가 올바르지 않습니다.");
+        }
+        passwordResetMemberId = memberId;
     }
 
     public boolean isInResendCooldown(LocalDateTime requestedAt, Duration resendCooldown) {

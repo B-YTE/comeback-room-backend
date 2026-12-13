@@ -2,6 +2,7 @@ package com.comebackroom.domain.auth.service;
 
 import com.comebackroom.domain.auth.config.EmailVerificationProperties;
 import com.comebackroom.domain.auth.dto.EmailVerificationTokenResult;
+import com.comebackroom.domain.auth.dto.request.PasswordResetCodeRequest;
 import com.comebackroom.domain.auth.dto.request.SendEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.dto.request.VerifyEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.entity.EmailVerification;
@@ -17,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -42,15 +44,15 @@ public class EmailVerificationService {
         String email = EmailNormalizer.normalize(request.email());
         EmailVerificationPurpose purpose = request.purpose();
         EmailMessage emailMessage = emailVerificationIssueService.issueCode(email, purpose);
+        sendIssuedCode(emailMessage, purpose);
+    }
 
-        // 발송 실패/타임아웃이어도 이미 커밋한 코드와 요청 제한은 유지한다.
-        emailSender.send(emailMessage);
-
-        log.info(
-                "이메일 인증코드 발급 완료 email={} purpose={}",
-                maskEmail(email),
-                purpose
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void sendPasswordResetCode(PasswordResetCodeRequest request) {
+        EmailMessage emailMessage = emailVerificationIssueService.issuePasswordResetCode(
+                request.loginId(), request.email()
         );
+        sendIssuedCode(emailMessage, EmailVerificationPurpose.PASSWORD_RESET);
     }
 
     @Transactional(noRollbackFor = BusinessException.class)
@@ -106,6 +108,32 @@ public class EmailVerificationService {
         verification.consumeToken(consumedAt);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public EmailVerification consumePasswordResetToken(String token) {
+        if (!StringUtils.hasText(token)) {
+            throw new BusinessException(AuthErrorCode.INVALID_PASSWORD_RESET_REQUEST);
+        }
+
+        String tokenHash = hasher.hashPasswordResetToken(token);
+        EmailVerification verification = emailVerificationRepository
+                .findWithLockByVerificationTokenHashAndPurpose(tokenHash, EmailVerificationPurpose.PASSWORD_RESET)
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_PASSWORD_RESET_REQUEST));
+
+        LocalDateTime consumedAt = currentDateTime();
+        if (verification.getPasswordResetMemberId() == null || !verification.canConsumeToken(consumedAt)) {
+            throw new BusinessException(AuthErrorCode.INVALID_PASSWORD_RESET_REQUEST);
+        }
+
+        verification.consumeToken(consumedAt);
+        return verification;
+    }
+
+    private void sendIssuedCode(EmailMessage emailMessage, EmailVerificationPurpose purpose) {
+        // 발송 실패/타임아웃이어도 이미 커밋한 코드와 요청 제한은 유지한다.
+        emailSender.send(emailMessage);
+        log.info("이메일 인증코드 발급 완료 email={} purpose={}", maskEmail(emailMessage.recipient()), purpose);
+    }
+
     private EmailVerification getVerifiableEmailVerification(
             String email,
             EmailVerificationPurpose purpose,
@@ -117,10 +145,9 @@ public class EmailVerificationService {
                         AuthErrorCode.INVALID_VERIFICATION_CODE
                 ));
 
-        if (!emailVerification.canVerify(
-                verifiedAt,
-                properties.maxVerificationAttempts()
-        )) {
+        boolean unboundPasswordReset = purpose == EmailVerificationPurpose.PASSWORD_RESET
+                && emailVerification.getPasswordResetMemberId() == null;
+        if (unboundPasswordReset || !emailVerification.canVerify(verifiedAt, properties.maxVerificationAttempts())) {
             throw new BusinessException(AuthErrorCode.INVALID_VERIFICATION_CODE);
         }
         return emailVerification;
