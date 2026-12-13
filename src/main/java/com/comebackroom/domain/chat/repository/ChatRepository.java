@@ -28,4 +28,6 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
     List<ChatRow> findPageAfter(@Param("roomId") Long roomId,
                                 @Param("cursor") long cursor,
                                 Pageable pageable);
+
+    long countByRoomId(Long roomId);
 }

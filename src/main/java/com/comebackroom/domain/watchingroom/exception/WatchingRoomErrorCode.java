@@ -30,6 +30,7 @@ public enum WatchingRoomErrorCode implements ErrorCode {
     NOT_WATCHING_ROOM_HOST(HttpStatus.FORBIDDEN, "시청방의 방장만 사용할 수 있는 기능입니다."),
     WATCHING_ROOM_NOT_DELETABLE(HttpStatus.CONFLICT, "진행 예정인 시청방만 삭제할 수 있습니다."),
     WATCHING_ROOM_NOT_STARTED(HttpStatus.CONFLICT, "아직 시작하지 않은 시청방입니다."),
+    WATCHING_ROOM_NOT_ENDED(HttpStatus.CONFLICT, "아직 종료되지 않은 시청방입니다."),
     ;
 
     private final HttpStatus httpStatus;
