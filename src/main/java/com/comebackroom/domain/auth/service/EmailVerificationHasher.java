@@ -38,7 +38,15 @@ public class EmailVerificationHasher {
             EmailVerificationPurpose purpose,
             String verificationToken
     ) {
+        if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
+            return hashPasswordResetToken(verificationToken);
+        }
         return hash("token", email, purpose, verificationToken);
+    }
+
+    public String hashPasswordResetToken(String verificationToken) {
+        validateRawValue(verificationToken);
+        return hmac("password-reset-token:" + verificationToken);
     }
 
     public boolean matches(String expectedHash, String actualHash) {
@@ -58,8 +66,10 @@ public class EmailVerificationHasher {
             String rawValue
     ) {
         validateInput(email, purpose, rawValue);
-        String value = String.join(":", valueType, purpose.name(), email, rawValue);
+        return hmac(String.join(":", valueType, purpose.name(), email, rawValue));
+    }
 
+    private String hmac(String value) {
         try {
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(secretKey);
@@ -82,6 +92,10 @@ public class EmailVerificationHasher {
         if (purpose == null) {
             throw new IllegalArgumentException("purpose 값은 필수입니다.");
         }
+        validateRawValue(rawValue);
+    }
+
+    private static void validateRawValue(String rawValue) {
         if (rawValue == null || rawValue.isBlank()) {
             throw new IllegalArgumentException("해시할 값은 필수입니다.");
         }

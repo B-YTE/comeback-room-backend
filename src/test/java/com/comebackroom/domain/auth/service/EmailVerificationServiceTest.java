@@ -17,8 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -173,10 +171,10 @@ class EmailVerificationServiceTest {
         verifyNoInteractions(emailVerificationRepository, codeGenerator, emailSender);
     }
 
-    @ParameterizedTest
-    @EnumSource(value = EmailVerificationPurpose.class, names = {"FIND_ID", "PASSWORD_RESET"})
-    @DisplayName("계정 복구 목적의 발급에는 회원가입용 이메일 중복 검사를 적용하지 않는다")
-    void allowRecoveryPurposes(EmailVerificationPurpose purpose) {
+    @Test
+    @DisplayName("아이디 찾기의 발급에는 회원가입용 이메일 중복 검사를 적용하지 않는다")
+    void allowFindIdPurpose() {
+        EmailVerificationPurpose purpose = EmailVerificationPurpose.FIND_ID;
         given(codeGenerator.generateCode()).willReturn(VERIFICATION_CODE);
         given(emailVerificationRepository.findWithLockByEmailAndPurpose(EMAIL, purpose))
                 .willReturn(Optional.empty());

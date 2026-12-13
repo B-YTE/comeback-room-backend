@@ -5,13 +5,17 @@ import com.comebackroom.domain.auth.entity.EmailVerification;
 import com.comebackroom.domain.auth.enums.EmailVerificationPurpose;
 import com.comebackroom.domain.auth.exception.AuthErrorCode;
 import com.comebackroom.domain.auth.repository.EmailVerificationRepository;
+import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.member.enums.Provider;
 import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.global.email.EmailMessage;
 import com.comebackroom.global.exception.BusinessException;
+import com.comebackroom.global.exception.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -35,7 +39,29 @@ public class EmailVerificationIssueService {
     // 별도 Bean의 프록시를 거쳐 호출하므로 반환 전에 발급 정보가 커밋된다.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public EmailMessage issueCode(String email, EmailVerificationPurpose purpose) {
+        if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
+            throw new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE);
+        }
         validateSignUpEmailAvailability(email, purpose);
+        return issueCode(email, purpose, null);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public EmailMessage issuePasswordResetCode(String loginId, String email) {
+        if (!StringUtils.hasText(loginId) || !StringUtils.hasText(email)) {
+            throw new BusinessException(AuthErrorCode.INVALID_ACCOUNT_INFORMATION);
+        }
+
+        String normalizedEmail = EmailNormalizer.normalize(email);
+        Member member = memberRepository.findByLoginId(loginId)
+                .filter(candidate -> candidate.getProvider() == Provider.LOCAL)
+                .filter(candidate -> normalizedEmail.equals(EmailNormalizer.normalize(candidate.getEmail())))
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_ACCOUNT_INFORMATION));
+
+        return issueCode(normalizedEmail, EmailVerificationPurpose.PASSWORD_RESET, member.getId());
+    }
+
+    private EmailMessage issueCode(String email, EmailVerificationPurpose purpose, Long passwordResetMemberId) {
         emailVerificationRepository.acquireTransactionLock(email, purpose.name());
 
         LocalDateTime issuedAt = LocalDateTime.ofInstant(clock.instant(), APPLICATION_ZONE_ID);
@@ -53,6 +79,9 @@ public class EmailVerificationIssueService {
                         issuedAt
                 ));
 
+        if (purpose == EmailVerificationPurpose.PASSWORD_RESET) {
+            emailVerification.bindPasswordResetMember(passwordResetMemberId);
+        }
         emailVerificationRepository.saveAndFlush(emailVerification);
         return createEmailMessage(email, purpose, verificationCode);
     }

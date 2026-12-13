@@ -188,15 +188,11 @@ class EmailVerificationServiceIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-            "LOCAL, FIND_ID",
-            "LOCAL, PASSWORD_RESET",
-            "GOOGLE, FIND_ID",
-            "GOOGLE, PASSWORD_RESET"
-    })
-    @DisplayName("가입된 이메일도 계정 복구 목적의 인증코드는 발급할 수 있다")
-    void allowRecoveryForRegisteredMember(Provider provider, EmailVerificationPurpose purpose) {
+    @EnumSource(Provider.class)
+    @DisplayName("가입된 이메일도 아이디 찾기 인증코드는 발급할 수 있다")
+    void allowFindIdForRegisteredMember(Provider provider) {
         createRegisteredMember(provider);
+        EmailVerificationPurpose purpose = EmailVerificationPurpose.FIND_ID;
 
         emailVerificationService.sendCode(new SendEmailVerificationCodeRequest(EMAIL, purpose));
 
@@ -378,7 +374,7 @@ class EmailVerificationServiceIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"FIND_ID, wrong@example.com, 0", "PASSWORD_RESET, zin@example.com, 0",
+    @CsvSource({"FIND_ID, wrong@example.com, 0", "SIGN_UP, zin@example.com, 0",
             "FIND_ID, zin@example.com, 60"})
     void rejectsTokensWithWrongEmailPurposeOrExpiredTime(
             EmailVerificationPurpose purpose, String email, long minutesElapsed
