@@ -467,6 +467,61 @@ public class RoomPresenceStoreTest {
         assertThat(counts.get(roomB)).isEqualTo(store.countMembers(roomB));
     }
 
+    @Test
+    @DisplayName("시작 대상은 접속 중인 회원과 유효한 예약을 가진 회원을 모두 포함한다")
+    void findStartTargetMemberIds_includesConnectedAndReservedMembers() {
+        // given
+        Long reservedMemberId = 2L;
+        store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD);
+        store.connect(roomId, MEMBER_ID, TAB_A);
+        store.reserve(roomId, reservedMemberId, MAX_PARTICIPANTS, HOLD);
+
+        // when
+        Set<Long> targets = store.findStartTargetMemberIds(roomId);
+
+        // then
+        assertThat(targets).containsExactlyInAnyOrder(MEMBER_ID, reservedMemberId);
+    }
+
+    @Test
+    @DisplayName("예약 만료 시각이 된 예약은 시작 대상에서 빠진다")
+    void findStartTargetMemberIds_excludesExpiredReservation() {
+        // given
+        store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD);
+        clock.advance(HOLD);
+
+        // when
+        Set<Long> targets = store.findStartTargetMemberIds(roomId);
+
+        // then
+        assertThat(targets).isEmpty();
+    }
+
+    @Test
+    @DisplayName("하트비트 없이 접속 유효 시간(LEASE)이 지난 회원은 시작 대상에서 빠진다")
+    void findStartTargetMemberIds_excludesMemberAfterLease() {
+        // given
+        store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD);
+        store.connect(roomId, MEMBER_ID, TAB_A);
+        clock.advance(RoomPresenceStore.LEASE.plusSeconds(1));
+
+        // when
+        Set<Long> targets = store.findStartTargetMemberIds(roomId);
+
+        // then
+        assertThat(targets).isEmpty();
+    }
+
+    @Test
+    @DisplayName("아무도 없는 방의 시작 대상은 빈 목록이다")
+    void findStartTargetMemberIds_returnsEmptyForEmptyRoom() {
+        // when
+        Set<Long> targets = store.findStartTargetMemberIds(roomId);
+
+        // then
+        assertThat(targets).isEmpty();
+    }
+
 
     // === given ===
 
