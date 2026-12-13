@@ -47,8 +47,8 @@ public class RoomActivityMessageIdConstraintTest {
             """;
 
     private static final String INSERT_REPORT_SQL = """
-            INSERT INTO reports (room_id, total_participants, chat_count, created_at)
-            VALUES (?, 0, 0, CURRENT_TIMESTAMP)
+            INSERT INTO reports (room_id, status, created_at)
+            VALUES (?, 'GENERATING', CURRENT_TIMESTAMP)
             """;
 
     @Autowired
