@@ -1,6 +1,7 @@
 package com.comebackroom.domain.reaction.service;
 
 import com.comebackroom.domain.member.entity.Member;
+import com.comebackroom.domain.reaction.burst.ReactionBurstAggregator;
 import com.comebackroom.domain.reaction.dto.message.ReactionActivityPayload;
 import com.comebackroom.domain.reaction.enums.ReactionType;
 import com.comebackroom.domain.reaction.exception.ReactionErrorCode;
@@ -53,6 +54,8 @@ class ReactionServiceTest {
     private RoomActivityProducer roomActivityProducer;
     @Mock
     private ReactionRateLimiter reactionRateLimiter;
+    @Mock
+    private ReactionBurstAggregator reactionBurstAggregator;
     private ReactionService reactionService;
 
     @BeforeEach
@@ -61,7 +64,7 @@ class ReactionServiceTest {
         Instant fixedInstant = NOW.atZone(TimeZoneConfig.APPLICATION_ZONE_ID).toInstant();
         Clock fixedClock = Clock.fixed(fixedInstant, TimeZoneConfig.APPLICATION_ZONE_ID);
         reactionService = new ReactionService(
-                watchingRoomRepository, roomActivityProducer, reactionRateLimiter, fixedClock);
+                watchingRoomRepository, roomActivityProducer, reactionRateLimiter, reactionBurstAggregator, fixedClock);
         lenient().when(reactionRateLimiter.tryAcquire(ROOM_ID, MEMBER_ID))
                 .thenReturn(ReactionRateLimitResult.ALLOWED);
     }

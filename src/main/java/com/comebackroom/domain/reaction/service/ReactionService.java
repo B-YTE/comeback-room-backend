@@ -1,5 +1,6 @@
 package com.comebackroom.domain.reaction.service;
 
+import com.comebackroom.domain.reaction.burst.ReactionBurstAggregator;
 import com.comebackroom.domain.reaction.dto.message.ReactionActivityPayload;
 import com.comebackroom.domain.reaction.enums.ReactionType;
 import com.comebackroom.domain.reaction.exception.ReactionErrorCode;
@@ -29,6 +30,7 @@ public class ReactionService {
     private final WatchingRoomRepository watchingRoomRepository;
     private final RoomActivityProducer roomActivityProducer;
     private final ReactionRateLimiter reactionRateLimiter;
+    private final ReactionBurstAggregator reactionBurstAggregator;
     private final Clock clock;
 
     // Kafka 전송 동안 DB 커넥션을 잡지 않도록 트랜잭션 걸지 않음
@@ -46,6 +48,7 @@ public class ReactionService {
         ReactionActivityPayload payload = new ReactionActivityPayload(memberId, reactionType, videoPositionSeconds);
         roomActivityProducer.send(
                 RoomActivityMessage.of(roomId, RoomActivityType.REACTION, payload.toMap()));
+        reactionBurstAggregator.add(roomId, reactionType);
         log.debug("리액션 발행 roomId={}, memberId={}, type={}", roomId, memberId, reactionType);
     }
 
