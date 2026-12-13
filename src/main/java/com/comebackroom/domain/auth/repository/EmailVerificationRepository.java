@@ -34,4 +34,10 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
     );
 
     Optional<EmailVerification> findByVerificationTokenHash(String verificationTokenHash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<EmailVerification> findWithLockByVerificationTokenHashAndPurpose(
+            String verificationTokenHash,
+            EmailVerificationPurpose purpose
+    );
 }

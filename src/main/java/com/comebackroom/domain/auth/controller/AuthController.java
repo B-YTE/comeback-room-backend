@@ -4,6 +4,8 @@ import com.comebackroom.domain.auth.dto.EmailVerificationTokenResult;
 import com.comebackroom.domain.auth.dto.IssuedTokenResult;
 import com.comebackroom.domain.auth.dto.request.FindLoginIdRequest;
 import com.comebackroom.domain.auth.dto.request.LoginRequest;
+import com.comebackroom.domain.auth.dto.request.PasswordResetCodeRequest;
+import com.comebackroom.domain.auth.dto.request.ResetPasswordRequest;
 import com.comebackroom.domain.auth.dto.request.SendEmailVerificationCodeRequest;
 import com.comebackroom.domain.auth.dto.request.SignUpRequest;
 import com.comebackroom.domain.auth.dto.request.VerifyEmailVerificationCodeRequest;
@@ -17,6 +19,7 @@ import com.comebackroom.domain.auth.response.AuthSuccessCode;
 import com.comebackroom.domain.auth.service.AuthService;
 import com.comebackroom.domain.auth.service.EmailVerificationService;
 import com.comebackroom.domain.auth.service.FindLoginIdService;
+import com.comebackroom.domain.auth.service.PasswordResetService;
 import com.comebackroom.domain.auth.service.SignUpService;
 import com.comebackroom.global.response.ApiResponse;
 import com.comebackroom.global.security.principal.MemberPrincipal;
@@ -43,6 +46,7 @@ public class AuthController {
     private final AuthService authService;
     private final EmailVerificationService emailVerificationService;
     private final FindLoginIdService findLoginIdService;
+    private final PasswordResetService passwordResetService;
     private final SignUpService signUpService;
     private final RefreshTokenCookieProvider refreshTokenCookieProvider;
 
@@ -138,6 +142,18 @@ public class AuthController {
                 AuthSuccessCode.EMAIL_VERIFIED,
                 new EmailVerificationResponse(result.verificationToken())
         );
+    }
+
+    @PostMapping("/password/reset-request")
+    public ResponseEntity<ApiResponse<Void>> requestPasswordReset(@RequestBody PasswordResetCodeRequest request) {
+        emailVerificationService.sendPasswordResetCode(request);
+        return ApiResponse.success(AuthSuccessCode.PASSWORD_RESET_REQUESTED);
+    }
+
+    @PostMapping("/password/reset")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request);
+        return ApiResponse.success(AuthSuccessCode.PASSWORD_RESET_SUCCESS);
     }
 
     private void addRefreshTokenCookie(HttpServletResponse response, String refreshToken) {

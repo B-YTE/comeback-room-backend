@@ -35,6 +35,14 @@ public enum AuthErrorCode implements ErrorCode {
     INVALID_VERIFICATION_CODE(
             HttpStatus.BAD_REQUEST,
             "인증코드가 일치하지 않거나 만료되었습니다."
+    ),
+    INVALID_ACCOUNT_INFORMATION(
+            HttpStatus.BAD_REQUEST,
+            "입력한 계정 정보를 확인해주세요."
+    ),
+    INVALID_PASSWORD_RESET_REQUEST(
+            HttpStatus.BAD_REQUEST,
+            "인증 정보가 만료되었거나 비밀번호 형식이 올바르지 않습니다."
     );
 
     private final HttpStatus httpStatus;

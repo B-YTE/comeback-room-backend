@@ -14,6 +14,9 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     Optional<Member> findByLoginId(String loginId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Member> findWithLockByLoginId(String loginId);
+
     Optional<Member> findByEmailIgnoreCaseAndProvider(String email, Provider provider);
 
     boolean existsByLoginId(String loginId);

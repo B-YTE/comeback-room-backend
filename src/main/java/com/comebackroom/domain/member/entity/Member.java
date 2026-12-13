@@ -65,6 +65,11 @@ public class Member extends BaseTimeEntity {
         return new Member(null, null, email, Provider.GOOGLE, providerId);
     }
 
+    public void changePassword(String encodedPassword) {
+        validateRequiredField(encodedPassword, "password");
+        this.password = encodedPassword;
+    }
+
     private static void validateRequiredField(String value, String fieldName) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(fieldName + " 값은 필수입니다.");

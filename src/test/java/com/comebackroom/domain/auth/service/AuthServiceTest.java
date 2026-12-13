@@ -101,7 +101,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("아이디와 비밀번호가 일치하면 두 토큰을 발급하고 Refresh Token 해시를 저장한다")
     void login() {
-        given(memberRepository.findByLoginId(LOGIN_ID)).willReturn(Optional.of(member));
+        given(memberRepository.findWithLockByLoginId(LOGIN_ID)).willReturn(Optional.of(member));
         given(passwordEncoder.matches(RAW_PASSWORD, ENCODED_PASSWORD)).willReturn(true);
         given(jwtTokenProvider.createAccessToken(MEMBER_ID)).willReturn(ACCESS_TOKEN);
         given(refreshTokenGenerator.generateToken()).willReturn(NEW_REFRESH_TOKEN);
@@ -136,6 +136,9 @@ class AuthServiceTest {
         );
         given(refreshTokenHasher.hashToken(OLD_REFRESH_TOKEN))
                 .willReturn(OLD_REFRESH_TOKEN_HASH);
+        given(refreshTokenRepository.findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH))
+                .willReturn(Optional.of(MEMBER_ID));
+        given(memberRepository.findWithLockById(MEMBER_ID)).willReturn(Optional.of(member));
         given(refreshTokenRepository.findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.of(savedRefreshToken));
         given(jwtTokenProvider.createAccessToken(MEMBER_ID)).willReturn(ACCESS_TOKEN);
@@ -148,7 +151,10 @@ class AuthServiceTest {
         verify(refreshTokenRepository).save(refreshTokenCaptor.capture());
         RefreshToken rotatedRefreshToken = refreshTokenCaptor.getValue();
 
-        var repositoryCallOrder = inOrder(refreshTokenRepository);
+        var repositoryCallOrder = inOrder(memberRepository, refreshTokenRepository);
+        repositoryCallOrder.verify(refreshTokenRepository).findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH);
+        repositoryCallOrder.verify(memberRepository).findWithLockById(MEMBER_ID);
+        repositoryCallOrder.verify(refreshTokenRepository).findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH);
         repositoryCallOrder.verify(refreshTokenRepository).delete(savedRefreshToken);
         repositoryCallOrder.verify(refreshTokenRepository).flush();
         repositoryCallOrder.verify(refreshTokenRepository).save(rotatedRefreshToken);
@@ -179,7 +185,7 @@ class AuthServiceTest {
     void failToRefreshWithUnknownRefreshToken() {
         given(refreshTokenHasher.hashToken(OLD_REFRESH_TOKEN))
                 .willReturn(OLD_REFRESH_TOKEN_HASH);
-        given(refreshTokenRepository.findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH))
+        given(refreshTokenRepository.findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.empty());
 
         assertInvalidRefreshToken(() -> authService.refresh(OLD_REFRESH_TOKEN));
@@ -198,6 +204,9 @@ class AuthServiceTest {
         );
         given(refreshTokenHasher.hashToken(OLD_REFRESH_TOKEN))
                 .willReturn(OLD_REFRESH_TOKEN_HASH);
+        given(refreshTokenRepository.findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH))
+                .willReturn(Optional.of(MEMBER_ID));
+        given(memberRepository.findWithLockById(MEMBER_ID)).willReturn(Optional.of(member));
         given(refreshTokenRepository.findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.of(expiredRefreshToken));
 
@@ -210,7 +219,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("존재하지 않는 아이디는 동일한 인증 실패 예외를 반환한다")
     void failToLoginWithUnknownLoginId() {
-        given(memberRepository.findByLoginId(LOGIN_ID)).willReturn(Optional.empty());
+        given(memberRepository.findWithLockByLoginId(LOGIN_ID)).willReturn(Optional.empty());
 
         assertInvalidCredentials(() -> authService.login(new LoginRequest(LOGIN_ID, RAW_PASSWORD)));
 
@@ -220,7 +229,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("비밀번호가 일치하지 않으면 동일한 인증 실패 예외를 반환한다")
     void failToLoginWithWrongPassword() {
-        given(memberRepository.findByLoginId(LOGIN_ID)).willReturn(Optional.of(member));
+        given(memberRepository.findWithLockByLoginId(LOGIN_ID)).willReturn(Optional.of(member));
         given(passwordEncoder.matches("wrong-password", ENCODED_PASSWORD)).willReturn(false);
 
         assertInvalidCredentials(
@@ -242,7 +251,7 @@ class AuthServiceTest {
                 )
         );
 
-        verify(memberRepository, never()).findByLoginId(org.mockito.ArgumentMatchers.any());
+        verify(memberRepository, never()).findWithLockByLoginId(org.mockito.ArgumentMatchers.any());
         verify(refreshTokenRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
 
