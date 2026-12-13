@@ -22,6 +22,10 @@ import java.time.LocalDateTime;
                 @Index(
                         name = "idx_watching_rooms_ended_at",
                         columnList = "ended_at"
+                ),
+                @Index(
+                        name = "idx_watching_rooms_status_ended_at",
+                        columnList = "status, ended_at"
                 )
         }
 )
