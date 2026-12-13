@@ -8,11 +8,13 @@ import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "profiles", uniqueConstraints = @UniqueConstraint(
-        name = "uk_profiles_nickname", columnNames = "nickname"
+        name = Profile.NICKNAME_UNIQUE_CONSTRAINT, columnNames = "nickname"
 ))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Profile {
+
+    public static final String NICKNAME_UNIQUE_CONSTRAINT = "uk_profiles_nickname";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -33,5 +35,9 @@ public class Profile {
         this.member = member;
         this.nickname = nickname;
         this.profileImageUrl = profileImageUrl;
+    }
+
+    public void updateNickname(String nickname) {
+        this.nickname = nickname;
     }
 }
