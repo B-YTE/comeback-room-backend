@@ -6,11 +6,13 @@ import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 public interface RoomParticipantRepository extends JpaRepository<RoomParticipant, Long> {
 
@@ -62,4 +64,21 @@ public interface RoomParticipantRepository extends JpaRepository<RoomParticipant
     );
 
     long countByRoomId(Long roomId);
+
+    // 방 시작 시점의 시청 기록 일괄 저장
+    // ON CONFLICT DO NOTHING: 방 트랜잭션 안에서 유니크 충돌이 예외가 되면,
+    // Postgres가 트랜잭션을 중단시키므로 충돌 행만 건너뜀
+    @Modifying
+    @Query(value = """
+        INSERT INTO room_participants (room_id, member_id, created_at)
+        SELECT :roomId, m.id, :createdAt
+        FROM members m
+        WHERE m.id IN (:memberIds)
+        ON CONFLICT (room_id, member_id) DO NOTHING
+    """, nativeQuery = true)
+    int insertIgnoringExisting(
+            @Param("roomId") Long roomId,
+            @Param("memberIds") Set<Long> memberIds,
+            @Param("createdAt") LocalDateTime createdAt // JPA를 거치지 않아 자동으로 채워지지 않음
+    );
 }
