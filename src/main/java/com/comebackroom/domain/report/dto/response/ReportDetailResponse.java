@@ -49,6 +49,11 @@ public record ReportDetailResponse(
                 .build();
     }
 
+    // 방은 끝났지만 reports 행이 아직 없을 때, 곧 생성되므로 GENERATING으로 답한다
+    public static ReportDetailResponse notCreatedYet(WatchingRoom room) {
+        return statusOnly(null, room.getId(), ReportStatus.GENERATING);
+    }
+
     // GENERATING, FAILED: 통계가 없으므로 프론트가 폴링 여부를 정할 상태만 보낸다
     private static ReportDetailResponse statusOnly(Long reportId, Long roomId, ReportStatus status) {
         return ReportDetailResponse.builder()
