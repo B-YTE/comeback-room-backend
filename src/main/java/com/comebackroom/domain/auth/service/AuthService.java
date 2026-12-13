@@ -51,7 +51,8 @@ public class AuthService {
 
     @Transactional
     public void logout(Long memberId, String rawRefreshToken) {
-        RefreshToken refreshToken = getValidRefreshToken(rawRefreshToken, AuthErrorCode.INVALID_TOKEN);
+        String tokenHash = getRefreshTokenHash(rawRefreshToken, AuthErrorCode.INVALID_TOKEN);
+        RefreshToken refreshToken = getValidRefreshToken(tokenHash, AuthErrorCode.INVALID_TOKEN);
         if (!refreshToken.getMember().getId().equals(memberId)) {
             throw new BusinessException(AuthErrorCode.INVALID_TOKEN);
         }
@@ -62,8 +63,14 @@ public class AuthService {
 
     @Transactional
     public IssuedTokenResult refresh(String rawRefreshToken) {
-        RefreshToken refreshToken = getValidRefreshToken(rawRefreshToken, AuthErrorCode.INVALID_REFRESH_TOKEN);
-        Member member = refreshToken.getMember();
+        String tokenHash = getRefreshTokenHash(rawRefreshToken, AuthErrorCode.INVALID_REFRESH_TOKEN);
+        Long memberId = refreshTokenRepository.findMemberIdByTokenHash(tokenHash)
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN));
+
+        // 재설정과 같은 회원 잠금을 잡은 뒤 기존 토큰의 유효성을 다시 확인한다.
+        Member member = memberRepository.findWithLockById(memberId)
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN));
+        RefreshToken refreshToken = getValidRefreshToken(tokenHash, AuthErrorCode.INVALID_REFRESH_TOKEN);
 
         refreshTokenRepository.delete(refreshToken);
         refreshTokenRepository.flush();
@@ -80,7 +87,7 @@ public class AuthService {
             throw new BusinessException(AuthErrorCode.INVALID_CREDENTIALS);
         }
 
-        Member member = memberRepository.findByLoginId(request.loginId())
+        Member member = memberRepository.findWithLockByLoginId(request.loginId())
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_CREDENTIALS));
 
         if (member.getProvider() != Provider.LOCAL
@@ -92,12 +99,14 @@ public class AuthService {
         return member;
     }
 
-    private RefreshToken getValidRefreshToken(String rawRefreshToken, AuthErrorCode errorCode) {
+    private String getRefreshTokenHash(String rawRefreshToken, AuthErrorCode errorCode) {
         if (!StringUtils.hasText(rawRefreshToken)) {
             throw new BusinessException(errorCode);
         }
+        return refreshTokenHasher.hashToken(rawRefreshToken);
+    }
 
-        String refreshTokenHash = refreshTokenHasher.hashToken(rawRefreshToken);
+    private RefreshToken getValidRefreshToken(String refreshTokenHash, AuthErrorCode errorCode) {
         RefreshToken refreshToken = refreshTokenRepository
                 .findWithLockByTokenHash(refreshTokenHash)
                 .orElseThrow(() -> new BusinessException(errorCode));

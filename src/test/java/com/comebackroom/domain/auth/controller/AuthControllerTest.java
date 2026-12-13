@@ -12,6 +12,7 @@ import com.comebackroom.domain.auth.exception.AuthErrorCode;
 import com.comebackroom.domain.auth.service.AuthService;
 import com.comebackroom.domain.auth.service.EmailVerificationService;
 import com.comebackroom.domain.auth.service.FindLoginIdService;
+import com.comebackroom.domain.auth.service.PasswordResetService;
 import com.comebackroom.domain.auth.service.SignUpService;
 import com.comebackroom.global.email.EmailDeliveryException;
 import com.comebackroom.global.exception.BusinessException;
@@ -79,6 +80,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private FindLoginIdService findLoginIdService;
+
+    @MockitoBean
+    private PasswordResetService passwordResetService;
 
     @MockitoBean
     private SignUpService signUpService;
