@@ -153,6 +153,24 @@ class ReportGenerationIntegrationTest {
     }
 
     @Test
+    @DisplayName("시작 전에 저장된 대기 채팅은 리포트 채팅 수에 넣지 않는다")
+    void handle_excludesWaitingChatsFromChatCount() {
+        // given: setUp의 라이브 채팅 10개에 더해, 시작 전 대기 채팅 3개
+        for (int i = 0; i < 3; i++) {
+            saveWaitingChat(room, viewers.get(i));
+        }
+
+        // when
+        roomClosedActivityHandler.handle(roomClosed(room.getId()));
+
+        // then: 대기 채팅 3개는 빠지고 라이브 채팅 10개만
+        Report report = findReport(room.getId());
+        assertThat(report.getStatus()).isEqualTo(ReportStatus.COMPLETED);
+        assertThat(report.getChatCount()).isEqualTo(10);
+        assertThat(chatRepository.count()).isEqualTo(14); // 저장은 그대로: 이 방 13개 + 다른 방 1개
+    }
+
+    @Test
     @DisplayName("통계는 reports 행의 JSONB 배열로 저장되고 키 이름은 응답 필드와 같다")
     void handle_storesStatisticsAsJsonbArrays() {
         // when
@@ -287,6 +305,19 @@ class ReportGenerationIntegrationTest {
                 .videoPositionSeconds(videoPositionSeconds)
                 .content("같이 봐요")
                 .build());
+    }
+
+    // 대기 중 채팅: created_at은 Auditing이 실제 시각으로 채우므로, 저장 후 방 시작 1분 전으로 바꾼다
+    private void saveWaitingChat(WatchingRoom room, Member member) {
+        Chat chat = chatRepository.save(Chat.builder()
+                .messageId(UUID.randomUUID().toString())
+                .room(room)
+                .member(member)
+                .videoPositionSeconds(0)
+                .content("곧 시작해요")
+                .build());
+        jdbcTemplate.update("UPDATE chats SET created_at = ? WHERE id = ?",
+                room.getStartAt().minusMinutes(1), chat.getId());
     }
 
     private void saveReaction(WatchingRoom room, Member member, ReactionAt reaction) {

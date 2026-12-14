@@ -48,8 +48,6 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
                                      @Param("since")LocalDateTime since,
                                      Pageable pageable);
 
-    long countByRoomId(Long roomId);
-
     // 리포트 채팅 수: since 이후에 저장된 채팅만 센다
     long countByRoomIdAndCreatedAtGreaterThanEqual(Long roomId, LocalDateTime since);
 }
