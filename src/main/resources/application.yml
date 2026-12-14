@@ -76,3 +76,8 @@ app:
 
   youtube:
     api-key: ${YOUTUBE_API_KEY}
+
+  profile-image:
+    bucket: ${PROFILE_IMAGE_S3_BUCKET:}
+    region: ${PROFILE_IMAGE_S3_REGION:ap-northeast-2}
+    base-url: ${PROFILE_IMAGE_BASE_URL:}
