@@ -126,6 +126,24 @@ public class RoomPresenceStore {
             return targets
             """, List.class);
 
+    // 접속 중 또는 유효한 예약 확인 스크립트 - 둘 중 하나라도 해당하면 1, 아니면 0
+    // 주 ZSET을 한 스크립트에서 읽어, 확인하는 사이 예약이 접속으로 옮겨져도 놀치지 않는다
+    // KEYS[1]: 방의 회원 ZSET / KEYS[2]: 방의 예약 ZSET
+    // ARGV: [1]=지금(ms) [2]=기준시각 (지금 - LEASE) [3]=memberId
+    private static final RedisScript<Long> CONNECTED_OR_RESERVED_SCRIPT = RedisScript.of("""
+            -- 접속 중: 마지막 확인 시각이 기준 시각 이상
+            local lastSeen = redis.call('ZSCORE', KEYS[1], ARGV[3])
+            if lastSeen and tonumber(lastSeen) >= tonumber(ARGV[2]) then
+                return 1
+            end
+            -- 유효한 예약: 만료 시각이 지금보다 큼
+            local expiresAt = redis.call('ZSCORE', KEYS[2], ARGV[3])
+            if expiresAt and tonumber(expiresAt) > tonumber(ARGV[1]) then
+                return 1
+            end
+            return 0
+            """, Long.class);
+
 
 
     private final StringRedisTemplate redisTemplate;
@@ -231,6 +249,22 @@ public class RoomPresenceStore {
         Double lastSeen = redisTemplate.opsForZSet()
                 .score(createMembersKey(roomId), String.valueOf(memberId));
         return lastSeen != null && lastSeen >= calculateCutoff();
+    }
+
+    // 방에 접속 중이거나 유효한 예약이 있는지 확인
+    // 참가 API 직후 WebSocket 연결 전도 입장한 것으로 본다
+    public boolean isConnectedOrReserved(Long roomId, Long memberId) {
+        Objects.requireNonNull(memberId, "memberId는 nulld일 수 없습니다.");
+        long now = clock.millis();
+
+        Long result = redisTemplate.execute(
+                CONNECTED_OR_RESERVED_SCRIPT,
+                List.of(createMembersKey(roomId), createReservedKey(roomId)),
+                String.valueOf(now),
+                String.valueOf(now - LEASE.toMillis()),
+                String.valueOf(memberId)
+        );
+        return toBoolean(result);
     }
 
     // 자리 예약 - 통과(이미 접속 중, 이미 예약 중, 새로 예약)하면 true, 정원이 가득 차 실패하면 false

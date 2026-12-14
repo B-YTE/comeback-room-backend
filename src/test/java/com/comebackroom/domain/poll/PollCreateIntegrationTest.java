@@ -24,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -49,17 +50,19 @@ class PollCreateIntegrationTest {
     @Autowired private WatchingRoomRepository watchingRoomRepository;
     @Autowired private PollRepository pollRepository;
     @Autowired private PollOptionRepository pollOptionRepository;
+    @Autowired private Clock clock;
 
     private Member host;
     private WatchingRoom room;
+    private LocalDateTime now;
 
     @BeforeEach
     void setUp() {
+        now = LocalDateTime.now(clock);
         host = memberRepository.save(
                 Member.createLocalMember("host123", "{bcrypt}encoded-password", "host@example.com"));
-        room = createRoom(host);
-        room.start();
-        watchingRoomRepository.save(room);
+        // 1분 전 시작, 영상 240초 → 앞으로 3분 동안 진행 중
+        room = watchingRoomRepository.save(createRoom(host, now.minusMinutes(1)));
     }
 
     @AfterEach
@@ -135,17 +138,16 @@ class PollCreateIntegrationTest {
     }
 
     @Test
-    @DisplayName("종료된 방에서 요청하면 409를 반환하고 투표를 저장하지 않는다")
+    @DisplayName("종료 시각이 지난 방에서 요청하면 상태 컬럼이 아직 SCHEDULED여도 409를 반환하고 투표를 저장하지 않는다")
     void failWhenRoomEnded() throws Exception {
-        // given: setUp()의 LIVE 방을 종료하고 다시 저장한다 (id가 있으니 UPDATE)
-        room.end();
-        watchingRoomRepository.save(room);
+        // given: 1시간 전에 시작해 이미 끝난 방 (스케줄러 반영 전이라 status 컬럼은 SCHEDULED)
+        WatchingRoom endedRoom = watchingRoomRepository.save(createRoom(host, now.minusHours(1)));
 
         // when & then
-        mockMvc.perform(post(CREATE_POLL_URL, room.getId())
-                    .header(HttpHeaders.AUTHORIZATION, bearerToken(host))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(requestBody("원영", "유진")))
+        mockMvc.perform(post(CREATE_POLL_URL, endedRoom.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(host))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody("원영", "유진")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WATCHING_ROOM_ALREADY_ENDED"))
                 .andExpect(jsonPath("$.message").value("이미 종료된 시청방입니다."));
@@ -174,7 +176,7 @@ class PollCreateIntegrationTest {
         return "Bearer " + jwtTokenProvider.createAccessToken(member.getId());
     }
 
-    private WatchingRoom createRoom(Member host) {
+    private WatchingRoom createRoom(Member host, LocalDateTime startAt) {
         return WatchingRoom.builder()
                 .host(host)
                 .title("컴백 같이 보기")
@@ -185,7 +187,7 @@ class PollCreateIntegrationTest {
                 .maxParticipants(100)
                 .isPublic(true)
                 .privateCode(null)
-                .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
+                .startAt(startAt)
                 .build();
     }
 

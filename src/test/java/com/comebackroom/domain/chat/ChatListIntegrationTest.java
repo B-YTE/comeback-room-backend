@@ -9,9 +9,12 @@ import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.member.repository.ProfileRepository;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.presence.ConnectResult;
+import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.global.security.jwt.JwtTokenProvider;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -21,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -28,9 +32,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.UUID;
+
+import org.springframework.http.MediaType;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
@@ -48,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public class ChatListIntegrationTest {
 
     private static final String GET_CHATS_URL = "/api/v1/watching-rooms/{roomId}/chats";
+    private static final String PARTICIPANTS_URL = "/api/v1/watching-rooms/{roomId}/participants";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JwtTokenProvider jwtTokenProvider;
@@ -57,6 +67,7 @@ public class ChatListIntegrationTest {
     @Autowired private RoomParticipantRepository roomParticipantRepository;
     @Autowired private ChatRepository chatRepository;
     @Autowired private EntityManagerFactory entityManagerFactory;
+    @Autowired private RoomPresenceStore presenceStore;
     @Autowired private Clock clock;
 
     private Member host;
@@ -187,6 +198,70 @@ public class ChatListIntegrationTest {
                 .andExpect(jsonPath("$.code").value("WATCHING_ROOM_NOT_JOINED"));
     }
 
+    @ParameterizedTest(name = "공개방={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("대기 중인 방에 참가 API를 호출한 직후(웹소켓 연결 전)에도 채팅 목록을 조회한다")
+    void getChats_scheduledRoomRightAfterJoin(boolean isPublic) throws Exception {
+        // given: 시작 10분 전 대기방, 방장이 남긴 채팅
+        WatchingRoom room = saveRoom(now.plusMinutes(10), isPublic);
+        Chat chat = saveChat(room, host, "곧 시작해요", 0);
+
+        // when: 참가 API → 바로 채팅 조회 (Redis에는 예약만 있음)
+        joinByApi(room, viewer);
+
+        // then: 시청 기록이 없는데도 입장 중이라 통과
+        mockMvc.perform(get(GET_CHATS_URL, room.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(viewer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[0].chatId").value(chat.getId()));
+        assertThat(roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), viewer.getId())).isFalse();
+    }
+
+    @Test
+    @DisplayName("대기 중인 방에서 채팅을 남기고 나가면 403을 받고, 다시 들어오면 나가기 전 채팅까지 조회한다")
+    void getChats_scheduledRoomLeaveAndRejoin() throws Exception {
+        // given: 대기방에 입장(참가 API → 웹소켓 연결)해서 채팅을 남김
+        WatchingRoom room = saveRoom(now.plusMinutes(10), true);
+        String firstTabId = joinByApi(room, viewer);
+        connectWebSocket(room, viewer, firstTabId);
+        Chat chat = saveChat(room, viewer, "나가기 전에 남긴 채팅", 0);
+
+        // when & then: 나간 상태
+        leaveByApi(room, viewer, firstTabId);
+        mockMvc.perform(get(GET_CHATS_URL, room.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(viewer)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("WATCHING_ROOM_NOT_JOINED"));
+
+        // when & then: 다시 들어옴 (참가 API → 웹소켓 연결 → 채팅 조회)
+        String secondTabId = joinByApi(room, viewer);
+        connectWebSocket(room, viewer, secondTabId);
+        mockMvc.perform(get(GET_CHATS_URL, room.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(viewer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[0].chatId").value(chat.getId()))
+                .andExpect(jsonPath("$.data.messages[0].content").value("나가기 전에 남긴 채팅"));
+    }
+
+    @Test
+    @DisplayName("대기방을 놓치고 라이브 중에 들어온 회원은 참가 API 직후 대기 중 채팅까지 조회한다")
+    void getChats_liveRoomLateJoin() throws Exception {
+        // given: 시작 1분 지난 공개방, 대기 중에 남겨진 채팅
+        WatchingRoom room = saveRoom(now.minusMinutes(1), true);
+        Chat waitingChat = saveChat(room, host, "곧 시작해요", 0);
+
+        // when: 참가 API → 바로 채팅 조회 (웹소켓 연결 전)
+        joinByApi(room, viewer);
+
+        // then: 라이브 중 참가는 시청 기록이 바로 저장되어 그 기록으로 통과
+        mockMvc.perform(get(GET_CHATS_URL, room.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(viewer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[0].chatId").value(waitingChat.getId()))
+                .andExpect(jsonPath("$.data.messages[0].videoPositionSecond").value(0));
+        assertThat(roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), viewer.getId())).isTrue();
+    }
+
     @Test
     @DisplayName("종료된 공개방은 참가 기록이 없어도 조회한다")
     void getChats_endedPublicRoom() throws Exception {
@@ -278,6 +353,32 @@ public class ChatListIntegrationTest {
                 .room(room)
                 .member(member)
                 .build());
+    }
+
+    // 참가 API를 호출하고 발급된 tabId를 반환 (비공개방은 입장 코드를 함께 보낸다)
+    private String joinByApi(WatchingRoom room, Member member) throws Exception {
+        String requestBody = room.getIsPublic() ? "{}" : "{\"privateCode\":\"102030\"}";
+        String responseBody = mockMvc.perform(post(PARTICIPANTS_URL, room.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(member))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return JsonPath.read(responseBody, "$.data.tabId");
+    }
+
+    // 웹소켓 CONNECT 대신 사용: PresenceConnectionAdmission이 연결 시 남기는 접속 기록과 같다
+    private void connectWebSocket(WatchingRoom room, Member member, String tabId) {
+        assertThat(presenceStore.connect(room.getId(), member.getId(), tabId))
+                .isEqualTo(ConnectResult.JOINED);
+    }
+
+    // 나가기 API 호출
+    private void leaveByApi(WatchingRoom room, Member member, String tabId) throws Exception {
+        mockMvc.perform(delete(PARTICIPANTS_URL, room.getId())
+                        .param("tabId", tabId)
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(member)))
+                .andExpect(status().isOk());
     }
 
     private Chat saveChat(WatchingRoom room, Member sender, String content, int videoPositionSeconds) {
