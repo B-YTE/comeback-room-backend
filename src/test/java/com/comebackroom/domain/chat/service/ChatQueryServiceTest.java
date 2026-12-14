@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
@@ -82,6 +84,8 @@ class ChatQueryServiceTest {
                 .containsExactly(false, true);
         assertThat(response.hasNext()).isTrue();
         assertThat(response.nextCursor()).isEqualTo(118L);
+
+        verify(presenceStore, never()).isConnectedOrReserved(any(), any());
     }
 
     @Test
@@ -104,7 +108,7 @@ class ChatQueryServiceTest {
     }
 
     @Test
-    @DisplayName("방장은 참여 기록을 확인하지 않고 조회한다")
+    @DisplayName("방장은 참여 기록과 입장 여부를 확인하지 않고 조회한다")
     void getChats_hostSkipsParticipantCheck() {
         // given: 진행 중인 비공개방
         givenRoom(LIVE_START, false);
@@ -120,11 +124,12 @@ class ChatQueryServiceTest {
     }
 
     @Test
-    @DisplayName("진행 중인 방에 참가하지 않은 회원은 WATCHING_ROOM_NOT_JOINED 예외가 발생하고 채팅을 조회하지 않는다")
+    @DisplayName("진행 중인 방에 시청 기록도 없고 입장해 있지도 않은 회원은 WATCHING_ROOM_NOT_JOINED 예외가 발생하고 채팅을 조회하지 않는다")
     void getChats_liveRoomNotJoined() {
         // given
         givenRoom(LIVE_START, true);
         given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, MEMBER_ID)).willReturn(false);
+        given(presenceStore.isConnectedOrReserved(ROOM_ID, MEMBER_ID)).willReturn(false);
 
         // when & then
         assertThatThrownBy(() -> chatQueryService.getChats(ROOM_ID, MEMBER_ID, null, SIZE))
@@ -134,16 +139,55 @@ class ChatQueryServiceTest {
     }
 
     @Test
-    @DisplayName("진행 예정인 방은 공개방이어도 참가하지 않은 회원이 조회할 수 없다")
+    @DisplayName("진행 예정인 방은 공개방이어도 입장해 있지 않은 회원이 조회할 수 없다")
     void getChats_scheduledPublicRoomNotJoined() {
-        // given
+        // given: 대기방에 들어오지 않았거나, 나간 뒤 다시 참가하지 않음
         givenRoom(SCHEDULED_START, true);
         given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, MEMBER_ID)).willReturn(false);
+        given(presenceStore.isConnectedOrReserved(ROOM_ID, MEMBER_ID)).willReturn(false);
 
         // when & then
         assertThatThrownBy(() -> chatQueryService.getChats(ROOM_ID, MEMBER_ID, null, SIZE))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.WATCHING_ROOM_NOT_JOINED);
+        verify(chatRepository, never()).findPageAfter(any(), anyLong(), any());
+    }
+
+    @ParameterizedTest(name = "공개방={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("진행 예정인 방에 입장해 있는 회원(접속 또는 예약)은 시청 기록이 없어도 조회한다")
+    void getChats_scheduledRoomEnteredMember(boolean isPublic) {
+        // given: 대기 중이라 시청 기록은 없고, Redis에는 입장해 있음
+        givenRoom(SCHEDULED_START, isPublic);
+        given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, MEMBER_ID)).willReturn(false);
+        given(presenceStore.isConnectedOrReserved(ROOM_ID, MEMBER_ID)).willReturn(true);
+        given(chatRepository.findPageAfter(ROOM_ID, 0L, PageRequest.of(0, SIZE + 1)))
+                .willReturn(List.of(row(113L, MEMBER_ID)));
+
+        // when
+        ChatListResponse response = chatQueryService.getChats(ROOM_ID, MEMBER_ID, null, SIZE);
+
+        // then
+        assertThat(response.messages()).extracting(ChatMessageResponse::chatId)
+                .containsExactly(113L);
+    }
+
+    @Test
+    @DisplayName("진행 중인 방에서 시청 기록이 아직 저장되지 않았어도 입장해 있으면 조회한다")
+    void getChats_liveRoomEnteredMemberBeforeRecord() {
+        // given: 시작 시각은 지났지만 스케줄러가 시청 기록을 넣기 전
+        givenRoom(LIVE_START, true);
+        given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, MEMBER_ID)).willReturn(false);
+        given(presenceStore.isConnectedOrReserved(ROOM_ID, MEMBER_ID)).willReturn(true);
+        given(chatRepository.findPageAfter(ROOM_ID, 0L, PageRequest.of(0, SIZE + 1)))
+                .willReturn(List.of(row(113L, MEMBER_ID)));
+
+        // when
+        ChatListResponse response = chatQueryService.getChats(ROOM_ID, MEMBER_ID, null, SIZE);
+
+        // then
+        assertThat(response.messages()).extracting(ChatMessageResponse::chatId)
+                .containsExactly(113L);
     }
 
     @Test
