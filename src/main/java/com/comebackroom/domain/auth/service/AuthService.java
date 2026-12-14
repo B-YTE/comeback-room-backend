@@ -50,6 +50,15 @@ public class AuthService {
     }
 
     @Transactional
+    public IssuedTokenResult issueGoogleSession(Long memberId) {
+        Member member = memberRepository.findWithLockById(memberId)
+                .filter(candidate -> candidate.getProvider() == Provider.GOOGLE)
+                .orElseThrow(() -> new BusinessException(AuthErrorCode.GOOGLE_LOGIN_FAILED));
+        log.info("Google 로그인 성공 memberId={}", memberId);
+        return issueTokens(member);
+    }
+
+    @Transactional
     public void logout(Long memberId, String rawRefreshToken) {
         String tokenHash = getRefreshTokenHash(rawRefreshToken, AuthErrorCode.INVALID_TOKEN);
         RefreshToken refreshToken = getValidRefreshToken(tokenHash, AuthErrorCode.INVALID_TOKEN);
