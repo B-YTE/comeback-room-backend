@@ -19,6 +19,8 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     Optional<Member> findByEmailIgnoreCaseAndProvider(String email, Provider provider);
 
+    Optional<Member> findByProviderAndProviderId(Provider provider, String providerId);
+
     boolean existsByLoginId(String loginId);
 
     boolean existsByEmailIgnoreCase(String email);
