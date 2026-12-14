@@ -14,6 +14,7 @@ import com.comebackroom.domain.poll.repository.PollRepository;
 import com.comebackroom.domain.poll.repository.PollVoteRepository;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
+import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.global.config.TimeZoneConfig;
@@ -53,7 +54,12 @@ class PollServiceTest {
     private static final Long OTHER_MEMBER_ID = 8L;
     private static final String QUESTION = "엔딩포즈 제일 잘 한 멤버는?";
     private static final int DURATION_MINUTES = 10;
-    private static final Instant NOW = Instant.parse("2026-11-19T12:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-19T12:00:00Z"); // KST 21:00
+
+    // 영상 길이 240초 기준, NOW(21:00)에서 본 방 상태
+    private static final LocalDateTime LIVE_START = LocalDateTime.of(2026, 11, 19, 20, 59);      // 20:59 ~ 21:03 진행 중
+    private static final LocalDateTime SCHEDULED_START = LocalDateTime.of(2026, 11, 19, 21, 10); // 시작 전
+    private static final LocalDateTime ENDED_START = LocalDateTime.of(2026, 11, 19, 20, 0);      // 20:00 ~ 20:04 종료
 
     @Mock
     private PollRepository pollRepository;
@@ -71,6 +77,9 @@ class PollServiceTest {
     private RoomParticipantRepository roomParticipantRepository;
 
     @Mock
+    private RoomPresenceStore presenceStore;
+
+    @Mock
     private MemberRepository memberRepository;
 
     private PollService pollService;
@@ -79,15 +88,14 @@ class PollServiceTest {
     void setUp() {
         Clock fixedClock = Clock.fixed(NOW, TimeZoneConfig.APPLICATION_ZONE_ID);
         pollService = new PollService(pollRepository, pollVoteRepository, pollOptionRepository, watchingRoomRepository,
-                roomParticipantRepository, memberRepository, fixedClock);
+                roomParticipantRepository, presenceStore, memberRepository, fixedClock);
     }
 
     @Test
     @DisplayName("방장이 진행 중인 방에서 투표를 생성한다")
     void createPoll() {
-        // given
+        // given: 시각 기준 진행 중 (status 컬럼은 SCHEDULED 그대로)
         WatchingRoom room = createRoom(HOST_ID);
-        room.start();
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
         // when
@@ -125,7 +133,7 @@ class PollServiceTest {
     @Test
     @DisplayName("시작 전(SCHEDULED) 방에서도 투표를 생성한다")
     void createPollInScheduledRoom() {
-        WatchingRoom room = createRoom(HOST_ID);
+        WatchingRoom room = createRoom(HOST_ID, true, SCHEDULED_START);
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
         pollService.createPoll(ROOM_ID, HOST_ID, createRequest("원영", "유진"));
@@ -137,7 +145,6 @@ class PollServiceTest {
     @DisplayName("회원 ID가 Long 캐시 범위(-128~127)를 벗어나도 방장을 인식한다")
     void recognizeHostWithLargeId() {
         WatchingRoom room = createRoom(Long.valueOf(1000L));
-        room.start();
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
         pollService.createPoll(ROOM_ID, Long.valueOf(1000L), createRequest("원영", "유진"));
@@ -161,7 +168,6 @@ class PollServiceTest {
     @DisplayName("방장이 아니면 POLL_CREATE_FORBIDDEN 예외가 발생한다")
     void failWhenNotHost() {
         WatchingRoom room = createRoom(HOST_ID);
-        room.start();
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
         assertThatThrownBy(() -> pollService.createPoll(ROOM_ID, OTHER_MEMBER_ID, createRequest("원영", "유진")))
@@ -172,11 +178,10 @@ class PollServiceTest {
     }
 
     @Test
-    @DisplayName("종료된 방이면 WATCHING_ROOM_ALREADY_ENDED 예외가 발생한다")
+    @DisplayName("종료 시각이 지난 방이면 상태 컬럼이 아직 SCHEDULED여도 WATCHING_ROOM_ALREADY_ENDED 예외가 발생한다")
     void failWhenRoomEnded() {
-        WatchingRoom room = createRoom(HOST_ID);
-        room.start();
-        room.end();
+        // given: 스케줄러가 ENDED로 바꾸기 전 (status 컬럼은 SCHEDULED 그대로)
+        WatchingRoom room = createRoom(HOST_ID, true, ENDED_START);
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
         assertThatThrownBy(() -> pollService.createPoll(ROOM_ID, HOST_ID, createRequest("원영", "유진")))
@@ -190,7 +195,6 @@ class PollServiceTest {
     @DisplayName("공백을 제거한 선택지가 중복되면 INVALID_INPUT_VALUE 예외가 발생한다")
     void failWhenDuplicateOption() {
         WatchingRoom room = createRoom(HOST_ID);
-        room.start();
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(room));
 
         assertThatThrownBy(() -> pollService.createPoll(ROOM_ID, HOST_ID, createRequest("원영", "유진", "원영 ")))
@@ -216,7 +220,7 @@ class PollServiceTest {
     }
 
     @Test
-    @DisplayName("공개방이면 참여 기록을 조회하지 않는다")
+    @DisplayName("공개방이면 참여 기록과 입장 여부를 조회하지 않는다")
     void skipParticipantCheckInPublicRoom() {
         // given
         given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(createRoom(HOST_ID)));
@@ -227,6 +231,7 @@ class PollServiceTest {
 
         // then
         verify(roomParticipantRepository, never()).existsByRoomIdAndMemberId(any(), any());
+        verify(presenceStore, never()).isConnectedOrReserved(any(), any());
     }
 
     @Test
@@ -244,10 +249,11 @@ class PollServiceTest {
     }
 
     @Test
-    @DisplayName("비공개방에 참여 기록이 없으면 403 예외가 나고 투표를 조회하지 않는다")
+    @DisplayName("종료된 비공개방에 참여 기록이 없으면 403 예외가 나고, 입장 여부는 확인하지 않는다")
     void failWhenNotParticipantOfPrivateRoom() {
         // given
-        given(watchingRoomRepository.findById(ROOM_ID)).willReturn(Optional.of(createRoom(HOST_ID, false)));
+        given(watchingRoomRepository.findById(ROOM_ID))
+                .willReturn(Optional.of(createRoom(HOST_ID, false, ENDED_START)));
         given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, OTHER_MEMBER_ID)).willReturn(false);
 
         // when
@@ -257,6 +263,7 @@ class PollServiceTest {
 
         // then
         verify(pollRepository, never()).findAllWithOptionsByRoomId(any());
+        verify(presenceStore, never()).isConnectedOrReserved(any(), any());
     }
 
     @Test
@@ -274,11 +281,48 @@ class PollServiceTest {
         assertThat(response.polls()).isEmpty();
     }
 
+    @Test
+    @DisplayName("비공개 대기방에 입장해 있는 회원은 시청 기록이 없어도 투표 목록을 조회한다")
+    void getPollsWhenEnteredPrivateScheduledRoom() {
+        // given: 시작 10분 전 비공개방, 시청 기록 없음, Redis에는 입장 중
+        given(watchingRoomRepository.findById(ROOM_ID))
+                .willReturn(Optional.of(createRoom(HOST_ID, false, SCHEDULED_START)));
+        given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, OTHER_MEMBER_ID)).willReturn(false);
+        given(presenceStore.isConnectedOrReserved(ROOM_ID, OTHER_MEMBER_ID)).willReturn(true);
+        given(pollRepository.findAllWithOptionsByRoomId(ROOM_ID)).willReturn(List.of());
+
+        // when
+        PollListResponse response = pollService.getPolls(ROOM_ID, OTHER_MEMBER_ID);
+
+        // then
+        assertThat(response.polls()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("비공개 대기방에 입장해 있지 않은 회원은 403 예외가 나고 투표를 조회하지 않는다")
+    void failWhenNotEnteredPrivateScheduledRoom() {
+        // given
+        given(watchingRoomRepository.findById(ROOM_ID))
+                .willReturn(Optional.of(createRoom(HOST_ID, false, SCHEDULED_START)));
+        given(roomParticipantRepository.existsByRoomIdAndMemberId(ROOM_ID, OTHER_MEMBER_ID)).willReturn(false);
+        given(presenceStore.isConnectedOrReserved(ROOM_ID, OTHER_MEMBER_ID)).willReturn(false);
+
+        // when & then
+        assertThatThrownBy(() -> pollService.getPolls(ROOM_ID, OTHER_MEMBER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", WatchingRoomErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
+        verify(pollRepository, never()).findAllWithOptionsByRoomId(any());
+    }
+
     private WatchingRoom createRoom(Long hostId) {
         return createRoom(hostId, true);
     }
 
     private WatchingRoom createRoom(Long hostId, boolean isPublic) {
+        return createRoom(hostId, isPublic, LIVE_START);
+    }
+
+    private WatchingRoom createRoom(Long hostId, boolean isPublic, LocalDateTime startAt) {
         Member host = Member.createLocalMember("host123", "{bcrypt}encoded-password", "host@example.com");
         ReflectionTestUtils.setField(host, "id", hostId);
 
@@ -292,7 +336,7 @@ class PollServiceTest {
                 .maxParticipants(100)
                 .isPublic(isPublic)
                 .privateCode(isPublic ? null : "102030")
-                .startAt(LocalDateTime.of(2026, 11, 19, 20, 0))
+                .startAt(startAt)
                 .build();
 
         ReflectionTestUtils.setField(room, "id", ROOM_ID);

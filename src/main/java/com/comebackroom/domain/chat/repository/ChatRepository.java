@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface ChatRepository extends JpaRepository<Chat, Long> {
@@ -29,5 +30,6 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
                                 @Param("cursor") long cursor,
                                 Pageable pageable);
 
-    long countByRoomId(Long roomId);
+    // 리포트 채팅 수: since 이후에 저장된 채팅만 센다
+    long countByRoomIdAndCreatedAtGreaterThanEqual(Long roomId, LocalDateTime since);
 }

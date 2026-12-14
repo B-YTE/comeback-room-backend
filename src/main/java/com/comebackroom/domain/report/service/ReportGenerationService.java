@@ -47,14 +47,17 @@ public class ReportGenerationService {
     }
 
     // 2. 집계 → 계산 → COMPLETED. 예외가 나면 이 트랜잭션 전체가 롤백된다
+    // 대기 중 채팅은 채팅 수에서 뺀다
     @Transactional
     public void complete(Long roomId) {
         Report report = reportRepository.findByRoomId(roomId)
                 .orElseThrow(() -> new IllegalStateException("집계할 리포트가 없습니다. roomId=" + roomId));
+        WatchingRoom room = report.getRoom();
         int videoDurationSeconds = report.getRoom().getVideoDurationSeconds();
 
         int totalParticipants = Math.toIntExact(roomParticipantRepository.countByRoomId(roomId));
-        int chatCount = Math.toIntExact(chatRepository.countByRoomId(roomId));
+        int chatCount = Math.toIntExact(
+                chatRepository.countByRoomIdAndCreatedAtGreaterThanEqual(roomId, room.getStartAt()));
         ReactionAnalysis analysis = ReactionReportCalculator.analyze(
                 reactionRepository.countByTypeInRoom(roomId),
                 reactionRepository.countBySecondInRoom(roomId),

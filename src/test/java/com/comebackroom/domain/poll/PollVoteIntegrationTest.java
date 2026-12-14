@@ -10,6 +10,8 @@ import com.comebackroom.domain.poll.repository.PollRepository;
 import com.comebackroom.domain.poll.repository.PollVoteRepository;
 import com.comebackroom.domain.watchingroom.entity.RoomParticipant;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
+import com.comebackroom.domain.watchingroom.presence.ConnectResult;
+import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.global.security.jwt.JwtTokenProvider;
@@ -27,6 +29,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.http.HttpHeaders;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -50,6 +53,7 @@ public class PollVoteIntegrationTest {
     @Autowired private WatchingRoomRepository watchingRoomRepository;
     @Autowired private PollRepository pollRepository;
     @Autowired private RoomParticipantRepository roomParticipantRepository;
+    @Autowired private RoomPresenceStore presenceStore;
     @Autowired private PollOptionRepository pollOptionRepository;
     @Autowired private PollVoteRepository pollVoteRepository;
     @Autowired private Clock clock;
@@ -175,14 +179,52 @@ public class PollVoteIntegrationTest {
     }
 
     @Test
-    @DisplayName("종료된 시청방의 투표에 참여하면 409를 반환하고 득표를 저장하지 않는다")
-    void failWhenRoomEnded() throws Exception {
-        // given
-        Poll target = pollRepository.save(createPoll("참여할 투표", now, 10, "A", "B"));
-        room.start();
-        room.end();
-        watchingRoomRepository.save(room);
+    @DisplayName("대기 중인 방에 입장해 있는 회원은 시청 기록이 없어도 투표할 수 있다")
+    void voteInScheduledRoomByEnteredMember() throws Exception {
+        // given: 시작 10분 전 대기방에서 방장이 만든 투표, outsider는 대기방에 접속 중 (시청 기록 없음)
+        WatchingRoom scheduledRoom = watchingRoomRepository.save(createRoom(host, true, now.plusMinutes(10)));
+        Poll target = pollRepository.save(
+                Poll.create(scheduledRoom, "대기 중 투표", List.of("A", "B"), now, 10));
+        enter(scheduledRoom, outsider, "tab-1");
 
+        // when & then
+        performVote(target, outsider, optionId(target, 0))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value("POLL_VOTE_CREATED"))
+                .andExpect(jsonPath("$.data.pollOptions[0].isSelected").value(true));
+
+        assertThat(pollVoteRepository.count()).isEqualTo(1);
+        assertThat(roomParticipantRepository.existsByRoomIdAndMemberId(scheduledRoom.getId(), outsider.getId()))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("대기 중인 방에서 나간 회원이 투표하면 403을 반환하고 득표를 저장하지 않는다")
+    void failVoteInScheduledRoomAfterLeave() throws Exception {
+        // given: 대기방에 들어왔다가 나감
+        WatchingRoom scheduledRoom = watchingRoomRepository.save(createRoom(host, true, now.plusMinutes(10)));
+        Poll target = pollRepository.save(
+                Poll.create(scheduledRoom, "대기 중 투표", List.of("A", "B"), now, 10));
+        enter(scheduledRoom, outsider, "tab-1");
+        presenceStore.disconnect(scheduledRoom.getId(), outsider.getId(), "tab-1");
+
+        // when & then
+        performVote(target, outsider, optionId(target, 0))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("POLL_VOTE_FORBIDDEN"));
+
+        assertThat(pollVoteRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("종료 시각이 지난 시청방의 투표에 참여하면 409를 반환하고 득표를 저장하지 않는다")
+    void failWhenRoomEnded() throws Exception {
+        // given: 이미 끝난 방, voter는 그 방의 시청 기록이 있음 (권한은 통과하고 종료 검사에서 막혀야 한다)
+        WatchingRoom endedRoom = watchingRoomRepository.save(createRoom(host, true, now.minusHours(1)));
+        roomParticipantRepository.save(RoomParticipant.builder().member(voter).room(endedRoom).build());
+        Poll target = pollRepository.save(Poll.create(endedRoom, "참여할 투표", List.of("A", "B"), now, 10));
+
+        // when & then
         performVote(target, voter, optionId(target, 0))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WATCHING_ROOM_ALREADY_ENDED"))
@@ -263,6 +305,10 @@ public class PollVoteIntegrationTest {
     }
 
     private WatchingRoom createRoom(Member host, boolean isPublic) {
+        return createRoom(host, isPublic, now.minusMinutes(1)); // 진행 중
+    }
+
+    private WatchingRoom createRoom(Member host, boolean isPublic, LocalDateTime startAt) {
         return WatchingRoom.builder()
                 .host(host)
                 .title("컴백 같이 보기")
@@ -273,8 +319,16 @@ public class PollVoteIntegrationTest {
                 .maxParticipants(100)
                 .isPublic(isPublic)
                 .privateCode(isPublic ? null : "102030") // 비공개방은 입장 코드가 꼭 있어야 한다 (WatchingRoom 생성자 검증)
-                .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
+                .startAt(startAt)
                 .build();
+    }
+
+    // 참가 API의 자리 예약 → 웹소켓 연결과 같은 접속 기록을 남긴다
+    private void enter(WatchingRoom room, Member member, String tabId) {
+        assertThat(presenceStore.reserve(room.getId(), member.getId(), room.getMaxParticipants(), Duration.ofSeconds(10)))
+                .isTrue();
+        assertThat(presenceStore.connect(room.getId(), member.getId(), tabId))
+                .isEqualTo(ConnectResult.JOINED);
     }
 
     private Poll createPoll(String question, LocalDateTime createTime, int durationMinutes, String... contents) {

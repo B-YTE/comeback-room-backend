@@ -181,6 +181,26 @@ class ChatListQueryTest {
         assertThat(merged).containsExactly(c1.getId(), c2.getId(), c3.getId(), c4.getId());
     }
 
+    @Test
+    @DisplayName("리포트 채팅 수는 이 방에서 시작 시각 이후(정각 포함)에 저장된 채팅만 센다")
+    void countByRoomIdAndCreatedAtGreaterThanEqual_countsOnlyChatsSinceStart() {
+        // given
+        LocalDateTime start = room.getStartAt();
+        saveChatAt(room, lion, "대기", start.minusSeconds(1));
+        saveChatAt(room, rabbit, "정각", start);
+        saveChatAt(room, lion, "라이브", start.plusMinutes(1));
+
+        WatchingRoom otherRoom = watchingRoomRepository.save(createRoom(lion));
+        saveChatAt(otherRoom, rabbit, "다른 방 라이브", start.plusMinutes(1));
+        entityManager.clear();
+
+        // when
+        long count = chatRepository.countByRoomIdAndCreatedAtGreaterThanEqual(room.getId(), start);
+
+        // then
+        assertThat(count).isEqualTo(2);
+    }
+
     private Member saveMemberWithProfile(String loginId, String nickname, String profileImageUrl) {
         Member member = memberRepository.save(
                 Member.createLocalMember(loginId, "{bcrypt}encoded-password", loginId + "@example.com"));
@@ -215,5 +235,16 @@ class ChatListQueryTest {
                 .privateCode(null)
                 .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
                 .build();
+    }
+
+    // created_at은 JPA Auditing이 저장 시각으로 채우고 updatable = false라서 대기/라이브 구분이 필요한 테스트는 저장 후 네이티브 UPDATE로 시각을 정한다
+    private Chat saveChatAt(WatchingRoom room, Member sender, String content, LocalDateTime createdAt) {
+        Chat chat = saveChat(room, sender, content);
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE chats SET created_at = :createdAt WHERE id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", chat.getId())
+                .executeUpdate();
+        return chat;
     }
 }
