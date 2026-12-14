@@ -181,6 +181,73 @@ class ChatListQueryTest {
         assertThat(merged).containsExactly(c1.getId(), c2.getId(), c3.getId(), c4.getId());
     }
 
+    @Test
+    @DisplayName("시작 시각 이전에 저장된 대기 채팅은 빼고, 시작 시각 이후(정각 포함) 채팅만 id 오름차순으로 조회한다")
+    void findPageAfterSince_excludesChatsBeforeStart() {
+        // given: 방 시작 20:00
+        LocalDateTime start = room.getStartAt();
+        Chat waiting1 = saveChatAt(room, lion, "곧 시작한다", start.minusMinutes(10));
+        Chat waiting2 = saveChatAt(room, rabbit, "두근두근", start.minusSeconds(1));
+        Chat atStart = saveChatAt(room, lion, "시작!", start);
+        Chat live = saveChatAt(room, rabbit, "와 무대 미쳤다", start.plusMinutes(1));
+        entityManager.clear();
+
+        // when
+        List<ChatRow> rows = chatRepository.findPageAfterSince(
+                room.getId(), 0L, start, PageRequest.of(0, 10));
+
+        // then
+        assertThat(rows).extracting(ChatRow::chatId)
+                .containsExactly(atStart.getId(), live.getId())
+                .doesNotContain(waiting1.getId(), waiting2.getId());
+    }
+
+    @Test
+    @DisplayName("대기 채팅이 앞에 있어도 직전 페이지의 마지막 chatId로 이어 조회하면 라이브 채팅이 빠지거나 겹치지 않는다")
+    void findPageAfterSince_continuesWithCursor() {
+        // given: 대기 채팅 2개 뒤에 라이브 채팅 3개
+        LocalDateTime start = room.getStartAt();
+        saveChatAt(room, lion, "대기 1", start.minusMinutes(5));
+        saveChatAt(room, rabbit, "대기 2", start.minusMinutes(1));
+        Chat live1 = saveChatAt(room, lion, "라이브 1", start.plusSeconds(10));
+        Chat live2 = saveChatAt(room, rabbit, "라이브 2", start.plusSeconds(20));
+        Chat live3 = saveChatAt(room, lion, "라이브 3", start.plusSeconds(30));
+        entityManager.clear();
+
+        // when: 한 페이지 2개씩
+        List<ChatRow> firstPage = chatRepository.findPageAfterSince(
+                room.getId(), 0L, start, PageRequest.of(0, 2));
+        Long cursor = firstPage.getLast().chatId();
+        List<ChatRow> secondPage = chatRepository.findPageAfterSince(
+                room.getId(), cursor, start, PageRequest.of(0, 2));
+
+        // then
+        assertThat(firstPage).extracting(ChatRow::chatId)
+                .containsExactly(live1.getId(), live2.getId());
+        assertThat(secondPage).extracting(ChatRow::chatId)
+                .containsExactly(live3.getId());
+    }
+
+    @Test
+    @DisplayName("리포트 채팅 수는 이 방에서 시작 시각 이후(정각 포함)에 저장된 채팅만 센다")
+    void countByRoomIdAndCreatedAtGreaterThanEqual_countsOnlyChatsSinceStart() {
+        // given
+        LocalDateTime start = room.getStartAt();
+        saveChatAt(room, lion, "대기", start.minusSeconds(1));
+        saveChatAt(room, rabbit, "정각", start);
+        saveChatAt(room, lion, "라이브", start.plusMinutes(1));
+
+        WatchingRoom otherRoom = watchingRoomRepository.save(createRoom(lion));
+        saveChatAt(otherRoom, rabbit, "다른 방 라이브", start.plusMinutes(1));
+        entityManager.clear();
+
+        // when
+        long count = chatRepository.countByRoomIdAndCreatedAtGreaterThanEqual(room.getId(), start);
+
+        // then
+        assertThat(count).isEqualTo(2);
+    }
+
     private Member saveMemberWithProfile(String loginId, String nickname, String profileImageUrl) {
         Member member = memberRepository.save(
                 Member.createLocalMember(loginId, "{bcrypt}encoded-password", loginId + "@example.com"));
@@ -215,5 +282,16 @@ class ChatListQueryTest {
                 .privateCode(null)
                 .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
                 .build();
+    }
+
+    // created_at은 JPA Auditing이 저장 시각으로 채우고 updatable = false라서 대기/라이브 구분이 필요한 테스트는 저장 후 네이티브 UPDATE로 시각을 정한다
+    private Chat saveChatAt(WatchingRoom room, Member sender, String content, LocalDateTime createdAt) {
+        Chat chat = saveChat(room, sender, content);
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE chats SET created_at = :createdAt WHERE id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", chat.getId())
+                .executeUpdate();
+        return chat;
     }
 }
