@@ -1,6 +1,7 @@
 package com.comebackroom.global.security.handler;
 
 import com.comebackroom.domain.auth.exception.AuthErrorCode;
+import com.comebackroom.domain.member.exception.MemberErrorCode;
 import com.comebackroom.global.exception.ErrorCode;
 import com.comebackroom.global.exception.GlobalErrorCode;
 import jakarta.servlet.ServletException;
@@ -24,6 +25,8 @@ public class SecurityAuthenticationEntryPoint implements AuthenticationEntryPoin
 
     private static final RequestMatcher LOGOUT_ENDPOINT =
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/logout");
+    private static final RequestMatcher WITHDRAW_MEMBER_ENDPOINT =
+            PathPatternRequestMatcher.pathPattern(HttpMethod.DELETE, "/api/v1/members/me");
 
     private final SecurityErrorResponseWriter errorResponseWriter;
 
@@ -35,9 +38,12 @@ public class SecurityAuthenticationEntryPoint implements AuthenticationEntryPoin
     ) throws IOException, ServletException {
         log.debug("인증 실패 path={} type={}",
                 request.getRequestURI(), authException.getClass().getSimpleName());
-        ErrorCode errorCode = LOGOUT_ENDPOINT.matches(request)
-                ? AuthErrorCode.INVALID_TOKEN
-                : GlobalErrorCode.UNAUTHORIZED;
+        ErrorCode errorCode = GlobalErrorCode.UNAUTHORIZED;
+        if (LOGOUT_ENDPOINT.matches(request)) {
+            errorCode = AuthErrorCode.INVALID_TOKEN;
+        } else if (WITHDRAW_MEMBER_ENDPOINT.matches(request)) {
+            errorCode = MemberErrorCode.UNAUTHORIZED;
+        }
         errorResponseWriter.write(request, response, errorCode);
     }
 }

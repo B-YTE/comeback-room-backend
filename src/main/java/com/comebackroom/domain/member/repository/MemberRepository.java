@@ -25,7 +25,9 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     boolean existsByEmailIgnoreCase(String email);
 
+    boolean existsByIdAndWithdrawnAtIsNotNull(Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000"))
-    Optional<Member> findWithLockById(Long id);
+    Optional<Member> findWithLockByIdAndWithdrawnAtIsNull(Long id);
 }

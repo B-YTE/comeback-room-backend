@@ -235,8 +235,8 @@ class NotificationListIntegrationTest {
     }
 
     @Test
-    @DisplayName("알림 목록을 조회할 때 실행되는 SQL은 2개다")
-    void executesTwoQueries() throws Exception {
+    @DisplayName("인증 회원의 알림 목록 조회는 SQL 3개로 처리한다")
+    void executesThreeQueries() throws Exception {
         // given
         WatchingRoom room = watchingRoomRepository.save(createRoom(otherMember, true));
         for (int i = 1; i <= 7; i++) {
@@ -254,13 +254,13 @@ class NotificationListIntegrationTest {
                 .andExpect(jsonPath("$.data.notifications.length()").value(5))
                 .andExpect(jsonPath("$.data.notifications[0].roomId").value(room.getId()));
 
-        // then: 개수 쿼리 1개 + 목록 쿼리 1개
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+        // then: 인증 회원 상태 확인 1 + 개수 조회 1 + 목록 조회 1
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
     }
 
     @Test
-    @DisplayName("범위를 벗어난 page를 요청하면 SQL 1개만 실행하고 빈 배열을 반환한다")
-    void executesOneQueryWhenPageOutOfRange() throws Exception {
+    @DisplayName("범위를 벗어난 page를 요청하면 SQL 2개를 실행하고 빈 배열을 반환한다")
+    void executesTwoQueriesWhenPageOutOfRange() throws Exception {
         // given
         for (int i = 1; i <= 3; i++) {
             saveNotification(member, null, "알림" + i);
@@ -276,8 +276,8 @@ class NotificationListIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.notifications").isEmpty());
 
-        // then: 개수 쿼리만 실행되고 목록 쿼리는 건너뜀
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+        // then: 인증 회원 상태 확인 1 + 개수 조회 1
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.comebackroom.global.websocket.interceptor;
 
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.global.exception.BusinessException;
 import com.comebackroom.global.exception.ErrorCode;
 import com.comebackroom.global.security.principal.MemberPrincipal;
@@ -48,6 +49,8 @@ public class StompAuthChannelInterceptorTest {
     private ConnectionAdmission connectionAdmission;
     @Mock
     private MessageChannel channel;
+    @Mock
+    private MemberRepository memberRepository;
 
 
     @InjectMocks
@@ -133,6 +136,19 @@ public class StompAuthChannelInterceptorTest {
 
             // when & then
             assertRejected(messageOf(accessor), WebSocketErrorCode.INVALID_TICKET);
+        }
+
+        @Test
+        @DisplayName("탈퇴 전에 발급한 티켓도 탈퇴 후에는 연결할 수 없다")
+        void rejectsTicketForWithdrawnMember() {
+            given(ticketStore.consume(TICKET))
+                    .willReturn(Optional.of(new TicketInfo(MEMBER_ID, ROOM_ID, TAB_ID)));
+            given(memberRepository.existsByIdAndWithdrawnAtIsNotNull(MEMBER_ID)).willReturn(true);
+            StompHeaderAccessor accessor = accessorOf(StompCommand.CONNECT, new HashMap<>());
+            accessor.setNativeHeader("ticket", TICKET);
+
+            assertRejected(messageOf(accessor), WebSocketErrorCode.INVALID_TICKET);
+            then(connectionAdmission).shouldHaveNoInteractions();
         }
     }
 

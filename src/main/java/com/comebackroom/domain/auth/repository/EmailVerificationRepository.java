@@ -5,6 +5,7 @@ import com.comebackroom.domain.auth.enums.EmailVerificationPurpose;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -40,4 +41,8 @@ public interface EmailVerificationRepository extends JpaRepository<EmailVerifica
             String verificationTokenHash,
             EmailVerificationPurpose purpose
     );
+
+    @Modifying
+    @Query("delete from EmailVerification verification where verification.email = lower(trim(:email))")
+    void deleteAllForEmail(@Param("email") String email);
 }

@@ -34,7 +34,7 @@ public class WatchingRoomCreator {
                                               LocalDateTime now) {
 
         // 같은 방장의 동시 요청 예방
-        Member host = memberRepository.findWithLockById(hostId)
+        Member host = memberRepository.findWithLockByIdAndWithdrawnAtIsNull(hostId)
                 .orElseThrow(() -> new BusinessException(GlobalErrorCode.UNAUTHORIZED));
 
         WatchingRoom room = WatchingRoom.builder()

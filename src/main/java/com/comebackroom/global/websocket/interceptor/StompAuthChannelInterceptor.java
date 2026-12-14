@@ -1,5 +1,6 @@
 package com.comebackroom.global.websocket.interceptor;
 
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.global.exception.BusinessException;
 import com.comebackroom.global.security.principal.MemberPrincipal;
 import com.comebackroom.global.websocket.exception.WebSocketErrorCode;
@@ -8,6 +9,7 @@ import com.comebackroom.global.websocket.ticket.WebSocketTicketStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
@@ -25,6 +27,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     public static final String ROOM_ID_ATTRIBUTE = "roomId";
     public static final String TAB_ID_ATTRIBUTE = "tabId";
+    public static final String MEMBER_ID_ATTRIBUTE = "memberId";
 
     private static final String TICKET_HEADER = "ticket";
 
@@ -35,6 +38,7 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
 
     private final WebSocketTicketStore ticketStore;
     private final ConnectionAdmission connectionAdmission;
+    private final MemberRepository memberRepository;
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -44,7 +48,13 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
             return message;
         }
 
-        switch (accessor.getCommand()) {
+        StompCommand command = accessor.getCommand();
+        if ((command == StompCommand.SUBSCRIBE || command == StompCommand.SEND)
+                && accessor.getUser() instanceof MemberPrincipal principal) {
+            rejectWithdrawnMember(principal.memberId());
+        }
+
+        switch (command) {
             case CONNECT, STOMP -> authenticate(accessor);
             case SUBSCRIBE -> authorizeSubscribe(accessor);
             case SEND -> validateSendDestination(accessor);
@@ -59,13 +69,20 @@ public class StompAuthChannelInterceptor implements ChannelInterceptor {
                 accessor.getFirstNativeHeader(TICKET_HEADER)
         ).orElseThrow(() -> new BusinessException(WebSocketErrorCode.INVALID_TICKET));
 
-        accessor.setUser(new MemberPrincipal(ticketInfo.memberId())); // 해당 세션(연결)의 사용자 식별자 기록
-
         Map<String, Object> sessionAttributes =
                 Objects.requireNonNull(accessor.getSessionAttributes(), "STOMP 세션 속성이 없습니다.");
+        sessionAttributes.put(MEMBER_ID_ATTRIBUTE, ticketInfo.memberId());
+        rejectWithdrawnMember(ticketInfo.memberId());
+        accessor.setUser(new MemberPrincipal(ticketInfo.memberId()));
         sessionAttributes.put(ROOM_ID_ATTRIBUTE, ticketInfo.roomId()); // 해당 세션(연결)의 방 식별자 기록
         sessionAttributes.put(TAB_ID_ATTRIBUTE, ticketInfo.tabId()); // 해당 세션(연결)의 탭 식별자 기록
         connectionAdmission.admit(ticketInfo.memberId(), ticketInfo.roomId(), ticketInfo.tabId());
+    }
+
+    private void rejectWithdrawnMember(Long memberId) {
+        if (memberRepository.existsByIdAndWithdrawnAtIsNotNull(memberId)) {
+            throw new BusinessException(WebSocketErrorCode.INVALID_TICKET);
+        }
     }
 
     private void authorizeSubscribe(StompHeaderAccessor accessor) {

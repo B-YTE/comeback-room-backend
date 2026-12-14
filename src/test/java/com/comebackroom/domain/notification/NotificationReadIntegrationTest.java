@@ -197,8 +197,8 @@ public class NotificationReadIntegrationTest {
     }
 
     @Test
-    @DisplayName("알림 100개를 모두 읽음 처리해도 SQL은 1개만 실행된다")
-    void readAllWithSingleQuery() throws Exception {
+    @DisplayName("인증 회원의 알림 100개 읽음 처리는 SQL 2개로 처리한다")
+    void readAllWithTwoQueries() throws Exception {
         // given
         for (int i = 1; i <= 100; i++) {
             saveNotification(member, null, "알림" + i);
@@ -214,7 +214,8 @@ public class NotificationReadIntegrationTest {
                 .andExpect(jsonPath("$.code").value("ALL_NOTIFICATIONS_READ"))
                 .andExpect(jsonPath("$.data.updatedCount").value(100));
 
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+        // 인증 회원 상태 확인 1 + 읽음 상태 일괄 변경 1
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
     }
 
     @Test
