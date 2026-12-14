@@ -47,6 +47,13 @@ logging:
     level: "%5p [%X{requestId:-}]"
 
 app:
+  google-oauth:
+    enabled: ${GOOGLE_OAUTH_ENABLED:false}
+    client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
+    client-secret: ${GOOGLE_OAUTH_CLIENT_SECRET:}
+    callback-url: ${GOOGLE_OAUTH_CALLBACK_URL:http://localhost:8080/api/v1/oauth2/callback/google}
+    frontend-url: ${GOOGLE_OAUTH_FRONTEND_URL:http://localhost:5173}
+
   jwt:
     secret: ${JWT_SECRET}
     access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:30m}
