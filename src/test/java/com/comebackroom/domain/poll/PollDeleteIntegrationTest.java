@@ -129,18 +129,16 @@ class PollDeleteIntegrationTest {
     }
 
     @Test
-    @DisplayName("종료된 시청방의 투표를 삭제한다면 409를 반환하고 투표를 삭제하지 않는다")
+    @DisplayName("종료 시각이 지난 시청방의 투표를 삭제하면 409를 반환하고 투표를 삭제하지 않는다")
     void failWhenRoomEnded() throws Exception {
-        // given
-        Poll target = pollRepository.save(createPoll("삭제할 투표", now, "A", "B"));
+        // given: 이미 끝난 방의 투표 (status 컬럼은 SCHEDULED)
+        WatchingRoom endedRoom = watchingRoomRepository.save(createRoom(host, true, now.minusHours(1)));
+        Poll target = pollRepository.save(Poll.create(endedRoom, "삭제할 투표", List.of("A", "B"), now, 10));
         vote(target, voter, 0);
-        room.start();
-        room.end();
-        watchingRoomRepository.save(room);
 
         // when & then
         mockMvc.perform(delete(DELETE_POLL_URL, target.getId())
-                    .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WATCHING_ROOM_ALREADY_ENDED"))
                 .andExpect(jsonPath("$.message").value("이미 종료된 시청방입니다."));
@@ -195,6 +193,10 @@ class PollDeleteIntegrationTest {
     }
 
     private WatchingRoom createRoom(Member host, boolean isPublic) {
+        return createRoom(host, isPublic, now.minusMinutes(1)); // 진행 중
+    }
+
+    private WatchingRoom createRoom(Member host, boolean isPublic, LocalDateTime startAt) {
         return WatchingRoom.builder()
                 .host(host)
                 .title("컴백 같이 보기")
@@ -205,7 +207,7 @@ class PollDeleteIntegrationTest {
                 .maxParticipants(100)
                 .isPublic(isPublic)
                 .privateCode(isPublic ? null : "102030") // 비공개방은 입장 코드가 꼭 있어야 한다 (WatchingRoom 생성자 검증)
-                .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
+                .startAt(startAt)
                 .build();
     }
 

@@ -217,14 +217,14 @@ public class PollVoteIntegrationTest {
     }
 
     @Test
-    @DisplayName("종료된 시청방의 투표에 참여하면 409를 반환하고 득표를 저장하지 않는다")
+    @DisplayName("종료 시각이 지난 시청방의 투표에 참여하면 409를 반환하고 득표를 저장하지 않는다")
     void failWhenRoomEnded() throws Exception {
-        // given
-        Poll target = pollRepository.save(createPoll("참여할 투표", now, 10, "A", "B"));
-        room.start();
-        room.end();
-        watchingRoomRepository.save(room);
+        // given: 이미 끝난 방, voter는 그 방의 시청 기록이 있음 (권한은 통과하고 종료 검사에서 막혀야 한다)
+        WatchingRoom endedRoom = watchingRoomRepository.save(createRoom(host, true, now.minusHours(1)));
+        roomParticipantRepository.save(RoomParticipant.builder().member(voter).room(endedRoom).build());
+        Poll target = pollRepository.save(Poll.create(endedRoom, "참여할 투표", List.of("A", "B"), now, 10));
 
+        // when & then
         performVote(target, voter, optionId(target, 0))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("WATCHING_ROOM_ALREADY_ENDED"))
@@ -305,7 +305,7 @@ public class PollVoteIntegrationTest {
     }
 
     private WatchingRoom createRoom(Member host, boolean isPublic) {
-        return createRoom(host, isPublic, LocalDateTime.of(2026, 11, 20, 20, 0));
+        return createRoom(host, isPublic, now.minusMinutes(1)); // 진행 중
     }
 
     private WatchingRoom createRoom(Member host, boolean isPublic, LocalDateTime startAt) {

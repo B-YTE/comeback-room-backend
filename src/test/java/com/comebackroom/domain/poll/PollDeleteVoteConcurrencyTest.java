@@ -208,7 +208,7 @@ public class PollDeleteVoteConcurrencyTest {
                 .videoDurationSeconds(240)
                 .maxParticipants(100)
                 .isPublic(true)
-                .startAt(LocalDateTime.of(2026, 11, 20, 20, 0))
+                .startAt(LocalDateTime.now(clock).minusMinutes(1))
                 .build();
     }
 }

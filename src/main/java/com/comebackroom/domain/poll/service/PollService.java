@@ -174,7 +174,7 @@ public class PollService {
     }
 
     private void validateRoomNotEnded(WatchingRoom room) {
-        if (room.getStatus() == RoomStatus.ENDED) {
+        if (room.statusAt(LocalDateTime.now(clock)) == RoomStatus.ENDED) {
             throw new BusinessException(WatchingRoomErrorCode.WATCHING_ROOM_ALREADY_ENDED);
         }
     }
