@@ -1,5 +1,6 @@
 package com.comebackroom.global.security.config;
 
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.global.security.handler.SecurityAccessDeniedHandler;
 import com.comebackroom.global.security.handler.SecurityAuthenticationEntryPoint;
 import com.comebackroom.global.security.jwt.MemberJwtAuthenticationConverter;
@@ -54,7 +55,7 @@ public class SecurityConfig {
             CorsConfigurationSource corsConfigurationSource,
             JwtDecoder jwtDecoder,
             BearerTokenResolver bearerTokenResolver,
-            MemberJwtAuthenticationConverter memberJwtAuthenticationConverter,
+            MemberRepository memberRepository,
             SecurityAuthenticationEntryPoint authenticationEntryPoint,
             SecurityAccessDeniedHandler accessDeniedHandler
     ) throws Exception {
@@ -76,7 +77,7 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler)
                         .jwt(jwt -> jwt
                                 .decoder(jwtDecoder)
-                                .jwtAuthenticationConverter(memberJwtAuthenticationConverter)))
+                                .jwtAuthenticationConverter(new MemberJwtAuthenticationConverter(memberRepository))))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
                         .anyRequest().authenticated());

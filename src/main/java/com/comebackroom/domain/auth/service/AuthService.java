@@ -51,7 +51,7 @@ public class AuthService {
 
     @Transactional
     public IssuedTokenResult issueGoogleSession(Long memberId) {
-        Member member = memberRepository.findWithLockById(memberId)
+        Member member = memberRepository.findWithLockByIdAndWithdrawnAtIsNull(memberId)
                 .filter(candidate -> candidate.getProvider() == Provider.GOOGLE)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.GOOGLE_LOGIN_FAILED));
         log.info("Google 로그인 성공 memberId={}", memberId);
@@ -77,7 +77,7 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN));
 
         // 재설정과 같은 회원 잠금을 잡은 뒤 기존 토큰의 유효성을 다시 확인한다.
-        Member member = memberRepository.findWithLockById(memberId)
+        Member member = memberRepository.findWithLockByIdAndWithdrawnAtIsNull(memberId)
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_REFRESH_TOKEN));
         RefreshToken refreshToken = getValidRefreshToken(tokenHash, AuthErrorCode.INVALID_REFRESH_TOKEN);
 

@@ -32,7 +32,7 @@ public class PasswordResetService {
         }
 
         EmailVerification verification = emailVerificationService.consumePasswordResetToken(request.verificationToken());
-        Member member = memberRepository.findWithLockById(verification.getPasswordResetMemberId())
+        Member member = memberRepository.findWithLockByIdAndWithdrawnAtIsNull(verification.getPasswordResetMemberId())
                 .filter(candidate -> candidate.getProvider() == Provider.LOCAL)
                 .filter(candidate -> verification.getEmail().equals(EmailNormalizer.normalize(candidate.getEmail())))
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.INVALID_PASSWORD_RESET_REQUEST));

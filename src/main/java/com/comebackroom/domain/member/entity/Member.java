@@ -7,6 +7,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Entity
 @Table(
         name = "members",
@@ -41,6 +43,9 @@ public class Member extends BaseTimeEntity {
     @Column(name = "provider_id", length = 255)
     private String providerId;
 
+    @Column(name = "withdrawn_at")
+    private Instant withdrawnAt;
+
     private Member(String loginId, String password,
                    String email, Provider provider, String providerId) {
         this.loginId = loginId;
@@ -68,6 +73,14 @@ public class Member extends BaseTimeEntity {
     public void changePassword(String encodedPassword) {
         validateRequiredField(encodedPassword, "password");
         this.password = encodedPassword;
+    }
+
+    public void withdraw(Instant withdrawnAt) {
+        this.withdrawnAt = withdrawnAt;
+        loginId = null;
+        password = null;
+        email = null;
+        providerId = null;
     }
 
     private static void validateRequiredField(String value, String fieldName) {

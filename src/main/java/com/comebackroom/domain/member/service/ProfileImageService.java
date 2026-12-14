@@ -10,14 +10,17 @@ import com.comebackroom.domain.member.storage.ProfileImageStorage;
 import com.comebackroom.global.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 @Slf4j
@@ -56,6 +59,7 @@ public class ProfileImageService {
         String baseUrl = displayBaseUrl();
         String imageUrl = baseUrl + key;
         Profile profile = profileRepository.findWithLockByMemberId(memberId)
+                .filter(candidate -> !candidate.isAnonymized())
                 .orElseThrow(() -> new BusinessException(ProfileErrorCode.PROFILE_NOT_FOUND));
         String previousKey = managedKey(baseUrl, memberId, profile.getProfileImageUrl());
 
@@ -63,6 +67,25 @@ public class ProfileImageService {
         storage.publish(key, format.mediaType(), image);
         profile.updateProfileImage(imageUrl);
         return new UpdateProfileImageResponse(imageUrl);
+    }
+
+    public void anonymizeProfile(Profile profile) {
+        String imageUrl = profile.getProfileImageUrl();
+        String key = null;
+        if (imageUrl != null && StringUtils.hasText(properties.baseUrl())) {
+            key = managedKey(displayBaseUrl(), profile.getMember().getId(), imageUrl);
+        }
+        profile.anonymize(key);
+    }
+
+    @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
+    public void deleteWithdrawnProfileImages() {
+        for (Profile profile : profileRepository.findAllByPendingImageDeletionKeyIsNotNull()) {
+            String key = profile.getPendingImageDeletionKey();
+            if (deleteImage(key)) {
+                profileRepository.clearPendingImageDeletionKey(profile.getId(), key);
+            }
+        }
     }
 
     private static ProfileImageFormat getUploadFormat(String prefix, String key) {
@@ -111,11 +134,13 @@ public class ProfileImageService {
         });
     }
 
-    private void deleteImage(String key) {
+    private boolean deleteImage(String key) {
         try {
             storage.delete(key);
+            return true;
         } catch (RuntimeException exception) {
             log.warn("프로필 이미지 정리 실패 key={}", key, exception);
+            return false;
         }
     }
 }

@@ -1,10 +1,12 @@
 package com.comebackroom.global.websocket.session;
 
+import com.comebackroom.domain.member.event.MemberWithdrawnEvent;
 import com.comebackroom.global.websocket.interceptor.StompAuthChannelInterceptor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.EventListener;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.messaging.SessionConnectedEvent;
@@ -82,19 +84,20 @@ public class RoomSessionRegistry {
 
         int closed = 0;
         for (String sessionId : sessionIds) {
-            WebSocketSession session = sessionsById.get(sessionId);
-            if (session == null || !session.isOpen()) {
-                continue;
-            }
-            // 한 세션이 실패해도 나머지 세션은 닫기
-            try {
-                session.close(status);
+            if (closeSession(sessionsById.get(sessionId), status)) {
                 closed++;
-            } catch (IOException | RuntimeException e) {
-                log.warn("세션 닫기 실패: roomId={}, sessionId={}", roomId, sessionId, e);
             }
         }
         return closed;
+    }
+
+    @TransactionalEventListener
+    public void onMemberWithdrawn(MemberWithdrawnEvent event) {
+        for (WebSocketSession session : sessionsById.values()) {
+            if (event.memberId().equals(session.getAttributes().get(StompAuthChannelInterceptor.MEMBER_ID_ATTRIBUTE))) {
+                closeSession(session, CloseStatus.POLICY_VIOLATION);
+            }
+        }
     }
 
     // 받은 쪽의 순회 중 다른 스레드가 맵을 변경할 가능성 존재 -> 복사본 제공
@@ -102,6 +105,18 @@ public class RoomSessionRegistry {
         return Set.copyOf(sessionIdsByRoomId.keySet());
     }
 
+    private boolean closeSession(WebSocketSession session, CloseStatus status) {
+        if (session == null || !session.isOpen()) {
+            return false;
+        }
+        try {
+            session.close(status);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            log.warn("세션 닫기 실패 sessionId={}", session.getId(), e);
+            return false;
+        }
+    }
 
     private Long roomIdOf(WebSocketSession session) {
         Object value = session.getAttributes().get(StompAuthChannelInterceptor.ROOM_ID_ATTRIBUTE);

@@ -110,7 +110,7 @@ public class WatchingRoomCreatorTest {
 
         // when & then
         transactionTemplate.executeWithoutResult(status -> {
-            memberRepository.findWithLockById(host.getId());
+            memberRepository.findWithLockByIdAndWithdrawnAtIsNull(host.getId());
             Future<CreatedWatchingRoom> request = executor.submit(
                     () -> creator.createWithTags(host.getId(), givenRequest(NOW.plusDays(1)), video, NOW));
             awaitRequestBlocked();

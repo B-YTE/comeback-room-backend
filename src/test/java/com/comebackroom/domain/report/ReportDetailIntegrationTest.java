@@ -278,8 +278,8 @@ class ReportDetailIntegrationTest {
     // ===== SQL 개수 =====
 
     @Test
-    @DisplayName("비공개방 참여자가 조회할 때 실행되는 SQL은 2개다")
-    void executesTwoQueriesForPrivateRoomParticipant() throws Exception {
+    @DisplayName("비공개방 참여자의 리포트 조회는 SQL 3개로 처리한다")
+    void executesThreeQueriesForPrivateRoomParticipant() throws Exception {
         // given
         WatchingRoom room = saveEndedRoom(false);
         participate(room, viewer);
@@ -291,13 +291,13 @@ class ReportDetailIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearerToken(viewer)))
                 .andExpect(status().isOk());
 
-        // then: 방 + 리포트 1개, 참여 기록 확인 1개
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+        // then: 인증 회원 상태 확인 1 + 방과 리포트 조회 1 + 참여 기록 확인 1
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
     }
 
     @Test
-    @DisplayName("비공개방 방장이 조회할 때 실행되는 SQL은 1개다")
-    void executesOneQueryForPrivateRoomHost() throws Exception {
+    @DisplayName("비공개방 방장의 리포트 조회는 SQL 2개로 처리한다")
+    void executesTwoQueriesForPrivateRoomHost() throws Exception {
         // given
         WatchingRoom room = saveEndedRoom(false);
         saveCompletedReport(room);
@@ -308,8 +308,8 @@ class ReportDetailIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, bearerToken(host)))
                 .andExpect(status().isOk());
 
-        // then: 방장 확인은 Member 프록시의 id만 읽으므로 추가 조회가 없다
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+        // then: 인증 회원 상태 확인 1 + 방과 리포트 조회 1
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
     }
 
     // ===== helper =====

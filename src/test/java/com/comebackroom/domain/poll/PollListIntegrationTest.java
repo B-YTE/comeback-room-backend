@@ -86,8 +86,8 @@ class PollListIntegrationTest {
     }
 
     @Test
-    @DisplayName("투표 3개, 선택지 각 4개를 조회할 때 실행되는 SQL은 3개다")
-    void executesThreeQueries() throws Exception {
+    @DisplayName("인증 회원의 투표 3개, 선택지 각 4개 조회는 SQL 4개로 처리한다")
+    void executesFourQueries() throws Exception {
         // given
         for (int i = 1; i <= 3; i++) {
             Poll poll = pollRepository.save(createPoll("질문" + i, now, 10, "A", "B", "C", "D"));
@@ -102,8 +102,8 @@ class PollListIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.polls.length()").value(3));
 
-        // then
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
+        // then: 인증 회원 상태 확인 1 + 투표 목록 처리 3
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(4);
     }
 
     @Test

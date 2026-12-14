@@ -19,4 +19,8 @@ public interface GoogleSignupTokenRepository extends JpaRepository<GoogleSignupT
     @Modifying
     @Query("delete from GoogleSignupToken token where token.expiresAt <= :now")
     void deleteExpired(@Param("now") Instant now);
+
+    @Modifying
+    @Query("delete from GoogleSignupToken token where token.email = lower(trim(:email))")
+    void deleteAllForEmail(@Param("email") String email);
 }
