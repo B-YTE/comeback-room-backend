@@ -7,6 +7,7 @@ import com.comebackroom.domain.chat.repository.ChatRepository;
 import com.comebackroom.domain.member.entity.Member;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
+import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.global.config.TimeZoneConfig;
@@ -51,13 +52,15 @@ class ChatQueryServiceTest {
     @Mock private ChatRepository chatRepository;
     @Mock private WatchingRoomRepository watchingRoomRepository;
     @Mock private RoomParticipantRepository roomParticipantRepository;
+    @Mock private RoomPresenceStore presenceStore;
 
     private ChatQueryService chatQueryService;
 
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(NOW, TimeZoneConfig.APPLICATION_ZONE_ID);
-        chatQueryService = new ChatQueryService(chatRepository, watchingRoomRepository, roomParticipantRepository, fixedClock);
+        chatQueryService = new ChatQueryService(
+                chatRepository, watchingRoomRepository, roomParticipantRepository, presenceStore, fixedClock);
     }
 
     @Test
