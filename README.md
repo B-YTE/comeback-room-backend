@@ -85,7 +85,7 @@
   <tr>
     <td align="center"><a href="https://github.com/nomellc"><strong>@nomellc</strong></a></td>
     <td align="center"><a href="https://github.com/RockScissors"><strong>@RockScissors</strong></a></td>
-    <td align="center"><a href="https://github.com/ZinYan"><strong></strong>@ZinYan</a></td>
+    <td align="center"><a href="https://github.com/ZinYan"><strong>@ZinYan</strong></a></td>
   </tr>
   <tr>
     <td align="center">정유진</td>
@@ -93,8 +93,8 @@
     <td align="center">진웨이얀</td>
   </tr>
   <tr>
-    <td align="center">채팅, 리액션, 투표, 알림, 리포트 API 구현,<br>AWS 배포</td>
-    <td align="center">Spring Boot 초기 세팅,<br>WebSocket 및 시청방 API 구현</td>
+    <td align="center">Kafka 기반 실시간 메시지 처리 구성,<br>채팅, 리액션, 투표, 알림, 리포트 API 구현,<br>AWS 배포 및 CD 구축</td>
+    <td align="center">SpringBoot 초기 세팅 및 CI 구축,<br>시청방 API 및  WebSocket 접속 관리</td>
     <td align="center">인증 및 인가 공통 기반 구현,<br>회원 인증과 계정 관리<br>Render 배포</td>
   </tr>
 </table>
