@@ -18,6 +18,7 @@ import com.comebackroom.domain.poll.repository.PollVoteRepository;
 import com.comebackroom.domain.watchingroom.entity.WatchingRoom;
 import com.comebackroom.domain.watchingroom.enums.RoomStatus;
 import com.comebackroom.domain.watchingroom.exception.WatchingRoomErrorCode;
+import com.comebackroom.domain.watchingroom.presence.RoomPresenceStore;
 import com.comebackroom.domain.watchingroom.repository.RoomParticipantRepository;
 import com.comebackroom.domain.watchingroom.repository.WatchingRoomRepository;
 import com.comebackroom.global.exception.BusinessException;
@@ -48,6 +49,7 @@ public class PollService {
     private final PollOptionRepository pollOptionRepository;
     private final WatchingRoomRepository watchingRoomRepository;
     private final RoomParticipantRepository roomParticipantRepository;
+    private final RoomPresenceStore presenceStore;
     private final MemberRepository memberRepository;
     private final Clock clock;
 
@@ -177,27 +179,18 @@ public class PollService {
         }
     }
 
+    // 공개방은 누구나, 비공개방은 참여자만
     private void validateReadable(WatchingRoom room, Long memberId) {
-        if (room.getIsPublic()) {
-            return;
-        }
-        if (room.getHost().getId().equals(memberId)) {
-            return;
-        }
-        if (roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), memberId)) {
+        if (room.getIsPublic() || isParticipant(room, memberId)) {
             return;
         }
         throw new BusinessException(WatchingRoomErrorCode.NOT_WATCHING_ROOM_PARTICIPANT);
     }
 
     private void validateVotable(WatchingRoom room, Long memberId) {
-        if (room.getHost().getId().equals(memberId)) {
-            return;
+        if (!isParticipant(room, memberId)) {
+            throw new BusinessException(PollErrorCode.POLL_VOTE_FORBIDDEN);
         }
-        if (roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), memberId)) {
-            return;
-        }
-        throw new BusinessException(PollErrorCode.POLL_VOTE_FORBIDDEN);
     }
 
     private void validatePollNotEnded(Poll poll) {
@@ -210,6 +203,19 @@ public class PollService {
         if (pollVoteRepository.existsByPollIdAndMemberId(pollId, memberId)) {
             throw new BusinessException(PollErrorCode.POLL_ALREADY_VOTED);
         }
+    }
+
+    // 참여자: 방장, 시청 기록이 있는 회원, 종료 전 방에 지금 입장해 있는 회원
+    private boolean isParticipant(WatchingRoom room, Long memberId) {
+        return room.isHost(memberId)
+                || roomParticipantRepository.existsByRoomIdAndMemberId(room.getId(), memberId)
+                || isEnteredBeforeEnd(room, memberId);
+    }
+
+    // 종료 전이고 접속 중이거나 참가 API 직후 예약 중인지
+    private boolean isEnteredBeforeEnd(WatchingRoom room, Long memberId) {
+        return room.statusAt(LocalDateTime.now(clock)) != RoomStatus.ENDED
+                && presenceStore.isConnectedOrReserved(room.getId(), memberId);
     }
 
     private boolean isDuplicateVote(DataIntegrityViolationException e) {
