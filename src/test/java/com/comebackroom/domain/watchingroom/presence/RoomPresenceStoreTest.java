@@ -221,6 +221,88 @@ public class RoomPresenceStoreTest {
     }
 
     @Test
+    @DisplayName("예약만 하고 아직 연결하지 않은 회원도 입장한 것으로 본다")
+    void isConnectedOrReserved_trueWhenOnlyReserved() {
+        // given: 참가 API 직후, 웹소켓 연결 전
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+
+        // when & then
+        assertThat(store.isConnected(roomId, MEMBER_ID)).isFalse();
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isTrue();
+    }
+
+    @Test
+    @DisplayName("예약 후 연결한 회원은 입장한 것으로 본다")
+    void isConnectedOrReserved_trueWhenConnected() {
+        // given: 연결하면 예약이 접속으로 옮겨진다
+        givenConnected(roomId, MEMBER_ID, TAB_A);
+
+        // when & then
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isTrue();
+    }
+
+    @Test
+    @DisplayName("예약 만료 1ms 전까지는 입장한 것으로 보고, 만료 시각이 되면 입장하지 않은 것으로 본다")
+    void isConnectedOrReserved_falseWhenReservationExpired() {
+        // given
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+
+        // when & then: 만료 1ms 전
+        clock.advance(HOLD.minusMillis(1));
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isTrue();
+
+        // when & then: 만료 시각 (만료 시각 <= 지금이면 만료, 연결 스크립트와 같은 기준)
+        clock.advance(Duration.ofMillis(1));
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isFalse();
+    }
+
+    @Test
+    @DisplayName("하트비트 없이 접속 유효 시간(LEASE)이 지나면 입장하지 않은 것으로 보고, 경계는 isConnected와 같다")
+    void isConnectedOrReserved_followsLeaseBoundaryOfIsConnected() {
+        // given
+        givenConnected(roomId, MEMBER_ID, TAB_A);
+
+        // when & then: 마지막 확인 후 정확히 LEASE (기준 시각과 같으면 접속 중)
+        clock.advance(RoomPresenceStore.LEASE);
+        assertThat(store.isConnected(roomId, MEMBER_ID)).isTrue();
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isTrue();
+
+        // when & then: 1ms 더 지나면
+        clock.advance(Duration.ofMillis(1));
+        assertThat(store.isConnected(roomId, MEMBER_ID)).isFalse();
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isFalse();
+    }
+
+    @Test
+    @DisplayName("모든 탭이 나간 회원은 입장하지 않은 것으로 보고, 다시 예약하면 연결 전이라도 입장한 것으로 본다")
+    void isConnectedOrReserved_afterLeaveAndRejoin() {
+        // given: 대기 중 입장했다가 나감
+        givenConnected(roomId, MEMBER_ID, TAB_A);
+        assertThat(store.disconnect(roomId, MEMBER_ID, TAB_A)).isTrue();
+
+        // when & then: 나간 상태
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isFalse();
+
+        // when & then: 다시 참가 API 호출 (예약)
+        assertThat(store.reserve(roomId, MEMBER_ID, MAX_PARTICIPANTS, HOLD)).isTrue();
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isTrue();
+    }
+
+    @Test
+    @DisplayName("다른 방에 접속하거나 예약한 회원은 이 방에 입장하지 않은 것으로 본다")
+    void isConnectedOrReserved_falseForOtherRoom() {
+        // given
+        Long otherRoomId = ROOM_ID_SEQUENCE.incrementAndGet();
+        Long reservedMemberId = 2L;
+        givenConnected(otherRoomId, MEMBER_ID, TAB_A);
+        assertThat(store.reserve(otherRoomId, reservedMemberId, MAX_PARTICIPANTS, HOLD)).isTrue();
+
+        // when & then
+        assertThat(store.isConnectedOrReserved(roomId, MEMBER_ID)).isFalse();
+        assertThat(store.isConnectedOrReserved(roomId, reservedMemberId)).isFalse();
+    }
+
+    @Test
     @DisplayName("하트비트 없이 접속 유효 시간(LEASE)이 지나면 인원에서 빠진다")
     void noHeartbeat_removesMemberAfterLease() {
         // given
