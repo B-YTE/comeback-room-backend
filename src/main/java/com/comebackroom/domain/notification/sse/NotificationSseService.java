@@ -1,10 +1,15 @@
 package com.comebackroom.domain.notification.sse;
 
+import com.comebackroom.domain.member.event.MemberWithdrawnEvent;
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.domain.notification.dto.response.NotificationResponse;
 import com.comebackroom.domain.notification.service.NotificationService;
+import com.comebackroom.global.exception.BusinessException;
+import com.comebackroom.global.exception.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter.SseEventBuilder;
 
@@ -20,6 +25,7 @@ public class NotificationSseService {
 
     private final SseEmitterStore emitterStore;
     private final NotificationService notificationService;
+    private final MemberRepository memberRepository;
 
     public SseEmitter connect(Long memberId, Long lastEventId) {
         SseEmitter emitter = new SseEmitter(TIMEOUT_MILLIS);
@@ -29,6 +35,9 @@ public class NotificationSseService {
 
         emitterStore.save(memberId, emitter);
         try {
+            if (memberRepository.existsByIdAndWithdrawnAtIsNotNull(memberId)) {
+                throw new BusinessException(GlobalErrorCode.UNAUTHORIZED);
+            }
             send(memberId, emitter, SseEmitter.event().name("connect").data("connected"));
             if (lastEventId != null) {
                 notificationService.getNotificationsAfter(memberId, lastEventId)
@@ -51,6 +60,14 @@ public class NotificationSseService {
     public void sendHeartbeat() {
         emitterStore.forEach((memberId, emitter) ->
                 send(memberId, emitter, SseEmitter.event().name("heartbeat").data("ping")));
+    }
+
+    @TransactionalEventListener
+    public void onMemberWithdrawn(MemberWithdrawnEvent event) {
+        for (SseEmitter emitter : emitterStore.findByMemberId(event.memberId())) {
+            emitterStore.remove(event.memberId(), emitter);
+            emitter.complete();
+        }
     }
 
     private SseEventBuilder notificationEvent(NotificationResponse notification) {

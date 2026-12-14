@@ -151,8 +151,8 @@ public class ChatListIntegrationTest {
     }
 
     @Test
-    @DisplayName("방장이 조회하면 보낸 사람이 여러 명이어도 SQL은 방 조회와 채팅 조회 2개만 실행된다")
-    void getChats_hostExecutesTwoQueries() throws Exception {
+    @DisplayName("보낸 사람이 여러 명이어도 방장의 채팅 목록 요청은 SQL 3개로 처리한다")
+    void getChats_hostExecutesThreeQueries() throws Exception {
         // given: 비공개방에서 서로 다른 3명이 채팅
         WatchingRoom room = saveRoom(now.minusMinutes(1), false);
         Member bear = saveMemberWithProfile("bear123", "곰");
@@ -169,9 +169,9 @@ public class ChatListIntegrationTest {
                 .andExpect(jsonPath("$.data.messages.length()").value(3))
                 .andExpect(jsonPath("$.data.messages[2].sender.nickname").value("곰"));
 
-        // then: 방 조회 1 + 채팅 조회 1
+        // then: 인증 회원 상태 확인 1 + 방 조회 1 + 채팅 조회 1
         // (방장이라 참여 확인 생략, 방장 id는 프록시에서 꺼냄, 프로필은 조인으로 함께 조회)
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
     }
 
     @Test

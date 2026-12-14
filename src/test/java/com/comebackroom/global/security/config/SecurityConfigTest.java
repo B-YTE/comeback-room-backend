@@ -1,12 +1,12 @@
 package com.comebackroom.global.security.config;
 
+import com.comebackroom.domain.member.repository.MemberRepository;
 import com.comebackroom.global.config.TimeZoneConfig;
 import com.comebackroom.global.security.handler.SecurityAccessDeniedHandler;
 import com.comebackroom.global.security.handler.SecurityAuthenticationEntryPoint;
 import com.comebackroom.global.security.handler.SecurityErrorResponseWriter;
 import com.comebackroom.global.security.jwt.JwtConfig;
 import com.comebackroom.global.security.jwt.JwtTokenProvider;
-import com.comebackroom.global.security.jwt.MemberJwtAuthenticationConverter;
 import com.comebackroom.global.security.principal.MemberPrincipal;
 import com.comebackroom.global.security.support.WithMockMember;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +34,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -58,7 +59,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         JwtConfig.class,
         TimeZoneConfig.class,
         JwtTokenProvider.class,
-        MemberJwtAuthenticationConverter.class,
         SecurityErrorResponseWriter.class,
         SecurityAuthenticationEntryPoint.class,
         SecurityAccessDeniedHandler.class,
@@ -78,6 +78,9 @@ class SecurityConfigTest {
 
     private static final String ALLOWED_ORIGIN = "http://localhost:5173";
     private static final String DISALLOWED_ORIGIN = "https://malicious.example";
+
+    @MockitoBean
+    private MemberRepository memberRepository;
 
     @Autowired
     private MockMvc mockMvc;

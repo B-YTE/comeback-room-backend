@@ -32,7 +32,9 @@ public class ProfileService {
             throw new BusinessException(GlobalErrorCode.INVALID_INPUT_VALUE);
         }
 
-        Profile profile = getProfile(memberId);
+        Profile profile = profileRepository.findWithLockByMemberId(memberId)
+                .filter(candidate -> !candidate.isAnonymized())
+                .orElseThrow(() -> new BusinessException(ProfileErrorCode.PROFILE_NOT_FOUND));
         profile.updateNickname(nickname);
         try {
             profileRepository.flush();

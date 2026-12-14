@@ -138,7 +138,7 @@ class AuthServiceTest {
                 .willReturn(OLD_REFRESH_TOKEN_HASH);
         given(refreshTokenRepository.findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.of(MEMBER_ID));
-        given(memberRepository.findWithLockById(MEMBER_ID)).willReturn(Optional.of(member));
+        given(memberRepository.findWithLockByIdAndWithdrawnAtIsNull(MEMBER_ID)).willReturn(Optional.of(member));
         given(refreshTokenRepository.findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.of(savedRefreshToken));
         given(jwtTokenProvider.createAccessToken(MEMBER_ID)).willReturn(ACCESS_TOKEN);
@@ -153,7 +153,7 @@ class AuthServiceTest {
 
         var repositoryCallOrder = inOrder(memberRepository, refreshTokenRepository);
         repositoryCallOrder.verify(refreshTokenRepository).findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH);
-        repositoryCallOrder.verify(memberRepository).findWithLockById(MEMBER_ID);
+        repositoryCallOrder.verify(memberRepository).findWithLockByIdAndWithdrawnAtIsNull(MEMBER_ID);
         repositoryCallOrder.verify(refreshTokenRepository).findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH);
         repositoryCallOrder.verify(refreshTokenRepository).delete(savedRefreshToken);
         repositoryCallOrder.verify(refreshTokenRepository).flush();
@@ -206,7 +206,7 @@ class AuthServiceTest {
                 .willReturn(OLD_REFRESH_TOKEN_HASH);
         given(refreshTokenRepository.findMemberIdByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.of(MEMBER_ID));
-        given(memberRepository.findWithLockById(MEMBER_ID)).willReturn(Optional.of(member));
+        given(memberRepository.findWithLockByIdAndWithdrawnAtIsNull(MEMBER_ID)).willReturn(Optional.of(member));
         given(refreshTokenRepository.findWithLockByTokenHash(OLD_REFRESH_TOKEN_HASH))
                 .willReturn(Optional.of(expiredRefreshToken));
 
